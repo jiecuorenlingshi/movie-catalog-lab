@@ -1,0 +1,2 @@
+﻿# 仅用于开发/部署工具，不参与运行时依赖
+cryptography>=41   # deploy/nginx/make_cert.py 生成自签名证书

@@ -54,7 +54,7 @@ python -m venv .venv
 
 `--proxy` 模式把 Host 校验改为只比对主机名（端口由代理决定），Origin 改为与 nginx 转发的 `X-Forwarded-Proto` + `X-Forwarded-Host` 比对，客户端 IP 取 `X-Forwarded-For`，因此 `is_local()`、管理员初始化与限速仍按真实来源判断；TLS 在代理终止时 Cookie 仍带 `Secure`。nginx 侧用 `server_name` 白名单加 `default_server` 返回 444 挡掉陌生 Host，`/api/` 另设 `limit_req`。
 
-2026-12-06 增加公网入口：洛杉矶 VPS（CloudCone）+ Caddy 自动 HTTPS + SSH 反向隧道，入口 `https://<ENTRY_HOST>`；家里不开放任何公网入站端口，公网无法初始化管理员。详见 [反向代理与公网入口](docs/reverse-proxy.md)。
+2026-12-06 增加公网入口：洛杉矶 VPS（CloudCone）+ Caddy 自动 HTTPS + SSH 反向隧道，入口 `https://jiecuoren.cn`；家里不开放任何公网入站端口，公网无法初始化管理员。详见 [反向代理与公网入口](docs/reverse-proxy.md)。
 
 同轮还加了账号级登录退避（5/8/12 次失败 → 60 s / 5 min / 15 min，返回 429）、scrypt 并发闸门（最多 2 个并发哈希，约 256 MB 上限）、账号面板「修改密码」（成功后吊销该账号全部会话）、TOTP 两步验证（账号面板开启，登录需 6 位码，同一时间步不可重放，附 10 个一次性恢复码，密钥用 DPAPI 加密存储）、会话空闲 2 小时自动失效、登录失败计数持久化（重启不清零），以及 `auth_events` 审计表（登录成功/失败、改密、2FA 变更，含时间与 IP，不存明文口令）。旧库启动时自动补列，不需要重建数据库。配置模板在 `deploy/nginx/nginx.conf`，说明与验证记录见 [反向代理部署](docs/reverse-proxy.md)。
 

@@ -1,0 +1,50 @@
+import json
+import os
+from pathlib import Path
+
+from scripts import start_demo
+
+
+def test_windows_batch_entries_are_ascii_crlf():
+    root = Path(__file__).resolve().parents[1]
+    for name in ["启动演示.cmd", "启动局域网多人版.cmd", "安装依赖.cmd", "训练与实验.cmd"]:
+        content = (root / name).read_bytes()
+        content.decode("ascii")
+        assert b"\r\n" in content
+        assert b"\n" not in content.replace(b"\r\n", b"")
+
+
+def test_existing_server_does_not_reuse_foreign_or_invalid_state(tmp_path, monkeypatch):
+    state = tmp_path / "state.json"
+    monkeypatch.setattr(start_demo, "STATE", state)
+    state.write_text(json.dumps({"project": "unrelated-project", "pid": os.getpid(), "port": 8501}))
+    assert start_demo.existing_server() is None
+    state.write_text("invalid JSON")
+    assert start_demo.existing_server() is None
+
+
+def test_pid_check_is_read_only_and_identifies_current_process():
+    assert start_demo.process_alive(os.getpid())
+    assert not start_demo.process_alive(-1)
+    assert not start_demo.process_alive(2147483647)
+
+
+def test_launcher_reuses_only_current_backend(tmp_path, monkeypatch):
+    state=tmp_path/'server.json'
+    monkeypatch.setattr(start_demo,'STATE',state)
+    monkeypatch.setattr(start_demo,'process_alive',lambda _:True)
+    monkeypatch.setattr(start_demo,'healthy',lambda _:True)
+    data={'project':str(start_demo.ROOT),'pid':123,'port':8501}
+    state.write_text(json.dumps(data))
+    assert start_demo.existing_server() is None
+    data['source_version']=start_demo.source_version()
+    state.write_text(json.dumps(data))
+    assert start_demo.existing_server()['port']==8501
+    assert start_demo.existing_server(lan=True) is None
+    data['lan']=True
+    state.write_text(json.dumps(data))
+    assert start_demo.existing_server(lan=True)['port']==8501
+    assert start_demo.existing_server() is None
+    data['source_version']='outdated'
+    state.write_text(json.dumps(data))
+    assert start_demo.existing_server() is None

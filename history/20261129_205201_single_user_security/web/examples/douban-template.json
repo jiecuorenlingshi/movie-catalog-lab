@@ -1,0 +1,9 @@
+{
+  "description": "虚构评分，仅供格式演示；个人评分采用五星制",
+  "records": [
+    {"title": "玩具总动员", "original_title": "Toy Story", "year": 1995, "rating": 5, "status": "collect", "marked_at": "2026-01-01", "genres": ["动画", "喜剧"]},
+    {"title": "星球大战", "original_title": "Star Wars", "year": 1977, "rating": 4, "status": "collect", "marked_at": "2026-01-02", "genres": ["科幻", "冒险"]},
+    {"title": "卡萨布兰卡", "original_title": "Casablanca", "year": 1942, "rating": null, "status": "collect", "marked_at": "2026-01-03"},
+    {"title": "银翼杀手", "original_title": "Blade Runner", "year": 1982, "rating": null, "status": "wish", "marked_at": "2026-01-04"}
+  ]
+}

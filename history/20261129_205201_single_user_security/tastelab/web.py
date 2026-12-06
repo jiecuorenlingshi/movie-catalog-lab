@@ -1,0 +1,589 @@
+"""Local, dependency-free JSON adapter for the custom cinema interface."""
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import secrets
+from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
+
+import numpy as np
+import pandas as pd
+
+from .data import ARTIFACTS, ROOT, load_dataset
+from .models import ItemKNN
+from .imports import FilmMatcher, STATUS_LABELS, parse_diary
+from .personal import PersonalLibrary, PersonalTaste
+from .ranking import BIN_NAMES, distribution, rerank
+from .store import Store
+from .watch import load_sources, watch_options
+from .security import LocalHTTPServer, RequestBudget, strict_json
+
+WEB = ROOT / "web"
+GENRES = {"unknown": "未知", "Action": "动作", "Adventure": "冒险", "Animation": "动画", "Children's": "儿童",
+          "Comedy": "喜剧", "Crime": "犯罪", "Documentary": "纪录片", "Drama": "剧情", "Fantasy": "奇幻",
+          "Film-Noir": "黑色电影", "Horror": "恐怖", "Musical": "歌舞", "Mystery": "悬疑", "Romance": "爱情",
+          "Sci-Fi": "科幻", "Thriller": "惊悚", "War": "战争", "Western": "西部"}
+EXPORTS = {"comparison.csv", "validation_trials.csv", "ablation.csv", "sparsity.csv", "stability.csv",
+           "structure_benchmark.csv", "database_benchmark.json", "paired_bootstrap.json", "explanation_audit.json",
+           "locked_parameters.json", "data_snapshot.json", "test_results.json"}
+
+
+def records(frame):
+    return json.loads(frame.to_json(orient="records", force_ascii=False))
+
+
+def integer(value, name, low, high):
+    if isinstance(value, bool) or not re.fullmatch(r"\d+", str(value)):
+        raise ValueError(f"{name}必须是整数")
+    number = int(value)
+    if not low <= number <= high:
+        raise ValueError(f"{name}超出范围")
+    return number
+
+
+class Cinema:
+    def __init__(self, store=None):
+        self.lock = threading.RLock()
+        self.csrf_token = secrets.token_urlsafe(32)
+        self.request_budget = RequestBudget()
+        self.store = store or Store()
+        self.library = PersonalLibrary(self.store.engine)
+        self.personal_cache = None
+        self.previews = {}
+        self.dataset = load_dataset()
+        self.films = self.dataset.movies.set_index("movie_id").to_dict("index")
+        lookup = self.dataset.genres.set_index("genre_id").name.to_dict()
+        self.genres = {int(i): [GENRES.get(lookup[g], lookup[g]) for g in group.genre_id]
+                       for i, group in self.dataset.movie_genres.groupby("movie_id")}
+        self.art = {}
+        self.watch_sources = load_sources(WEB / "assets" / "watch-sources.json")
+        self.watch_signature = None
+        self.asset_signature = None
+        self.training = None
+        self.training_log = None
+        self.training_state = "idle"
+        self.manifest_signature = None
+        self.reload()
+
+    def reload(self):
+        watch_file = WEB / "assets" / "watch-sources.json"
+        watch_signature = watch_file.stat().st_mtime_ns if watch_file.exists() else None
+        if watch_signature != self.watch_signature:
+            self.watch_sources = load_sources(watch_file)
+            self.watch_signature = watch_signature
+        asset_file = WEB / "assets" / "posters.json"
+        asset_signature = asset_file.stat().st_mtime_ns if asset_file.exists() else None
+        if asset_signature != self.asset_signature:
+            self.art = json.loads(asset_file.read_text(encoding="utf-8"))
+            self.asset_signature = asset_signature
+        path = ARTIFACTS / "latest.json"
+        signature = path.stat().st_mtime_ns
+        if signature != self.manifest_signature:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            model = ItemKNN.load(ROOT / manifest["model_path"])
+            self.manifest, self.model = manifest, model
+            self.out = ROOT / manifest["output_dir"]
+            self.manifest_signature = signature
+            self.predictions.cache_clear()
+            self.personal_cache = None
+
+    @lru_cache(maxsize=96)
+    def predictions(self, user_id):
+        if user_id == 0:
+            return self.personal().scores
+        return self.model.predict_user(user_id - 1)
+
+    def user(self, value):
+        return integer(value, "用户编号", 0, self.model.ratings.shape[0])
+
+    def personal(self):
+        if self.personal_cache is None:
+            films = {i: self.film(i) for i in self.films}
+            self.personal_cache = PersonalTaste(self.model, self.library.records(), films, GENRES, self.genres)
+        return self.personal_cache
+
+    def invalidate_personal(self):
+        self.personal_cache = None
+        self.predictions.cache_clear()
+
+    def explain(self, user, movie):
+        return self.personal().explain(movie - 1) if user == 0 else self.model.explain(user - 1, movie - 1)
+
+    def preview_import(self, body):
+        with self.lock:
+            return self._preview_import(body)
+
+    def _preview_import(self, body):
+        result = parse_diary(body.get("filename"), body.get("content"), body.get("scale", "5"))
+        matcher = FilmMatcher([self.film(i) for i in self.films], self.library.records())
+        for row in result["rows"]:
+            movie, reason, suggestions = matcher.match(row)
+            row.update(movie_id=movie, match=self.film(movie) if movie else None,
+                       match_reason=reason, suggestions=suggestions)
+        token = secrets.token_urlsafe(24)
+        self.previews = {k: v for k, v in self.previews.items() if time.monotonic() - v[0] < 1800}
+        while len(self.previews) >= 4:
+            self.previews.pop(next(iter(self.previews)))
+        self.previews[token] = (time.monotonic(), copy.deepcopy(result))
+        return {**result, "token": token, "scale": body.get("scale", "5")}
+
+    def commit_import(self, body):
+        with self.lock:
+            return self._commit_import(body)
+
+    def _commit_import(self, body):
+        token = body.get("token")
+        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}", token):
+            raise ValueError("预览已过期，请重新选择文件")
+        choices = body.get("choices", {})
+        if not isinstance(choices, dict):
+            raise ValueError("影片匹配格式不正确")
+        choices = {str(key): self.movie_id(value) if value is not None else None
+                   for key, value in choices.items()}
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        choices_hash = hashlib.sha256(json.dumps(choices, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        result = self.library.receipt(token_hash, choices_hash)
+        if result is not None:
+            self.invalidate_personal()
+            return {**result, "summary": self.personal().summary(), "user": 0}
+        if token not in self.previews or time.monotonic() - self.previews[token][0] >= 1800:
+            raise ValueError("预览已过期，请重新选择文件")
+        rows = self.previews[token][1]["rows"]
+        if not rows:
+            raise ValueError("没有有效记录可导入，请先修正文件中的问题")
+        if set(choices) - {str(r["row"]) for r in rows}:
+            raise ValueError("匹配包含未知记录")
+        incoming = []
+        for row in rows:
+            movie = choices.get(str(row["row"]), row["movie_id"])
+            if movie is not None:
+                movie = self.movie_id(movie)
+            incoming.append({**row, "movie_id": movie, "clear_match": str(row["row"]) in choices and movie is None})
+        result = self.library.commit_import(token_hash, choices_hash, incoming,
+            lambda: token in self.previews and time.monotonic() - self.previews[token][0] < 1800)
+        self.previews.pop(token, None)
+        self.invalidate_personal()
+        return {**result, "summary": self.personal().summary(), "user": 0}
+
+    def personal_rating(self, movie, rating):
+        film = self.film(movie)
+        old = self.personal().current.get(movie)
+        record = dict(old) if old else {"douban_id": None, "movie_id": movie, "title": film["title"],
+                  "original_title": film["english_title"], "year": int(film["year"]) if film["year"] else None,
+                  "genres": film["genres"]}
+        record.update(rating=rating, status="watched", marked_at=time.strftime("%Y-%m-%d"), source="manual")
+        self.library.merge([record])
+        self.invalidate_personal()
+        return {"saved": True, "stale": False, "rating": rating, "personal": True}
+
+    def movie_id(self, value):
+        return integer(value, "电影编号", 1, self.model.ratings.shape[1])
+
+    def film(self, movie_id, user_id=None):
+        row = self.films[movie_id]
+        original = row["title"]
+        match = re.search(r"\((\d{4})\)$", original)
+        title = re.sub(r"\s*\(\d{4}\)$", "", original)
+        title = re.sub(r"^(.*), (The|A|An)$", r"\2 \1", title)
+        art = self.art.get(str(movie_id), {})
+        i = movie_id - 1
+        count = int(self.model.counts[i])
+        result = {"id": movie_id, "title": art.get("title_zh", title), "original_title": original,
+                  "english_title": title, "year": match.group(1) if match else "", "genres": self.genres.get(movie_id, []),
+                  "poster": art.get("poster"), "poster_source": art.get("source_page") if art.get("poster") else None,
+                  "ambient": art.get("ambient"), "ambient_tone": art.get("ambient_tone"),
+                  "average": float(self.model.ratings[:, i].sum() / count) if count else None,
+                  "rating_count": count, "popularity": BIN_NAMES[int(self.model.bins[i])]}
+        if user_id is not None:
+            result["prediction"] = float(np.clip(self.predictions(user_id)[i], 1, 5))
+        result["watch"] = watch_options(result, self.watch_sources)
+        return result
+
+    def favorites(self):
+        rows = self.store.favorites()
+        return {"ids": [r["movie_id"] for r in rows],
+                "items": [{**self.film(r["movie_id"]), "liked_at": r["updated_at"]} for r in rows]}
+
+    def set_favorite(self, body):
+        movie = self.movie_id(body.get("movie"))
+        self.store.set_favorite(movie, body.get("liked"))
+        return {"movie": movie, "liked": body["liked"], **self.favorites()}
+
+    def job_status(self):
+        if self.training is not None and self.training.poll() is not None:
+            self.training_state = "completed" if self.training.returncode == 0 else "failed"
+            self.training = None
+            if self.training_log:
+                self.training_log.close()
+                self.training_log = None
+            self.reload()
+        return {"state": self.training_state}
+
+    def bootstrap(self):
+        personal = self.personal().summary()
+        return {"csrf_token": self.csrf_token, "summary": self.store.summary(), "personal": personal, "features": ["spatial-explore", "favorites", "watch-links"],
+                "favorite_ids": [r["movie_id"] for r in self.store.favorites()],
+                "users": [{"id": 0, "ratings": personal["rated"], "label": "我的观影档案"}] + [{"id": i + 1, "ratings": int((r > 0).sum())}
+                 for i, r in enumerate(self.model.ratings)], "genres": sorted(set(GENRES.values())),
+                "default_beta": self.manifest["parameters"]["beta"],
+                "default_gamma": self.manifest["parameters"]["gamma"],
+                "version": self.manifest["study_id"], "stale": self.store.run_stale(self.manifest["serving_run_id"]),
+                "training": self.job_status()}
+
+    def recommendations(self, params):
+        user = self.user(params.get("user", "1"))
+        mode = params.get("mode", "personal")
+        if mode not in {"personal", "taste", "penalty"}:
+            raise ValueError("未知推荐方式")
+        beta = float(params.get("beta", self.manifest["parameters"]["beta"]))
+        if not np.isfinite(beta) or not 0 <= beta <= .5:
+            raise ValueError("匹配力度须在 0 到 0.5 之间")
+        k = integer(params.get("k", 20), "推荐数量", 1, 50)
+        genre = params.get("genre", "")
+        if genre and genre not in GENRES.values():
+            raise ValueError("未知电影类型")
+        allowed = np.array([genre in self.genres.get(i + 1, []) for i in range(self.model.ratings.shape[1])]) if genre else None
+        if user == 0:
+            personal = self.personal()
+            history, seen, profile = personal.records, personal.seen, personal.profile
+        else:
+            history = self.store.user_history(user)
+            seen = (self.model.ratings[user - 1] > 0).copy()
+            seen[history.movie_id.to_numpy(int) - 1] = True
+            profile = self.model.profiles[user - 1]
+        items = rerank(self.predictions(user), seen, self.model.counts, self.model.bins, profile,
+                       k=k, beta=beta if mode == "personal" else 0,
+                       gamma=self.manifest["parameters"]["gamma"] if mode == "penalty" else 0, allowed=allowed)
+        selected = []
+        for item in items:
+            film = self.film(item["movie_id"], user)
+            why = self.explain(user, item["movie_id"])
+            film.update(rank=item["rank"], neighbors=why["neighbor_count"], fallback=why["fallback"])
+            if user == 0:
+                film["content_count"] = why["content_count"]
+            selected.append(film)
+        return {"user": user, "items": selected, "profile": profile.tolist(),
+                "distribution": distribution([i["id"] - 1 for i in selected], self.model.bins).tolist(),
+                "history_count": len(history), "stale": user != 0 and self.store.run_stale(self.manifest["serving_run_id"]),
+                "personal": self.personal().summary() if user == 0 else None,
+                "mode": mode, "beta": beta, "gamma": self.manifest["parameters"]["gamma"]}
+
+    def detail(self, movie_id, user):
+        movie_id, user = self.movie_id(movie_id), self.user(user)
+        film = self.film(movie_id, user)
+        explanation = self.explain(user, movie_id)
+        for term in explanation["contributions"]:
+            term["title"] = self.film(term["movie_id"])["title"]
+        if user == 0:
+            current = self.personal().current.get(movie_id, {})
+            return {"movie": film, "explanation": explanation, "own_rating": current.get("rating"),
+                    "own_status": current.get("status"), "stale": False}
+        history = self.store.user_history(user)
+        current = history[history.movie_id == movie_id]
+        return {"movie": film, "explanation": explanation,
+                "own_rating": int(current.iloc[0].rating) if len(current) else None,
+                "stale": self.store.run_stale(self.manifest["serving_run_id"])}
+
+    def similar(self, movie_id, user):
+        movie_id, user = self.movie_id(movie_id), self.user(user)
+        frame = self.store.similar_movies(self.manifest["serving_run_id"], movie_id, limit=20)
+        items = []
+        for row in frame.itertuples():
+            item = self.film(int(row.neighbor_id), user)
+            item.update(similarity=float(row.similarity), common_users=int(row.common_users))
+            items.append(item)
+        return {"seed": self.film(movie_id, user), "items": items}
+
+    def catalog(self, query, limit=60):
+        terms = query.strip().casefold()
+        movies = [self.film(i) for i in self.films]
+        if terms:
+            movies = [m for m in movies if terms in (m["title"] + " " + m["original_title"]).casefold()]
+        movies.sort(key=lambda m: (-m["rating_count"], m["id"]))
+        return {"items": movies[:limit], "total": len(movies)}
+
+    def history(self, user):
+        user = self.user(user)
+        items = []
+        if user == 0:
+            for row in self.personal().records:
+                item = self.film(row["movie_id"], 0) if row["movie_id"] else {
+                    "id": None, "title": row["title"], "original_title": row["original_title"],
+                    "year": str(row["year"] or ""), "genres": row["genres"], "poster": None}
+                item.update(record_id=row["record_id"], own_rating=row["rating"], status=row["status"],
+                            status_label=STATUS_LABELS[row["status"]], marked_at=row["marked_at"],
+                            douban_id=row["douban_id"], timestamp=row["marked_at"] or row["updated_at"],
+                            imported_title=row["title"])
+                items.append(item)
+            return {"items": items, "user": 0, "personal": self.personal().summary()}
+        for row in self.store.user_history(user).itertuples():
+            item = self.film(int(row.movie_id), user)
+            item.update(own_rating=int(row.rating), timestamp=int(row.timestamp))
+            items.append(item)
+        return {"items": items, "user": user}
+
+    def experiments(self):
+        files = {name: f"/api/export/{name}" for name in sorted(EXPORTS) if (self.out / name).exists()}
+        return {"comparison": records(pd.read_csv(self.out / "comparison.csv")), "exports": files,
+                "parameters": self.manifest["parameters"], "version": self.manifest["study_id"],
+                "created_at": self.manifest["created_at"], "summary": self.store.summary(),
+                "training": self.job_status(), "stale": self.store.run_stale(self.manifest["serving_run_id"]),
+                "paired": json.loads((self.out / "paired_bootstrap.json").read_text(encoding="utf-8"))}
+
+    def start_training(self):
+        self.job_status()
+        if self.training:
+            return self.job_status()
+        self.training_log = (ARTIFACTS / "web_training.log").open("ab")
+        env = {**os.environ, "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "4"}
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        try:
+            self.training = subprocess.Popen([sys.executable, "-m", "tastelab.cli", "run"], cwd=ROOT, env=env,
+                                             stdout=self.training_log, stderr=subprocess.STDOUT, creationflags=flags)
+        except OSError:
+            self.training_log.close()
+            self.training_log = None
+            raise
+        self.training_state = "running"
+        return self.job_status()
+
+    def analysis(self):
+        tables = []
+        results = json.loads((self.out / "test_results.json").read_text(encoding="utf-8"))
+        groups = []
+        for method in ["C", "D", "E"]:
+            for group, values in results[method]["groups"].items():
+                groups.append({"方法": method, "口味倾向": group, "用户数": values["users"],
+                               "NDCG@10": values["ndcg@10"], "热度偏离": values["calibration_distance@10"]})
+        tables.append({"title": "不同口味人群的效果", "rows": groups})
+        for name, title in [("ablation.csv", "偏置校准与预测收缩的消融实验"), ("sparsity.csv", "评分保留比例实验"),
+                            ("stability.csv", "移除约 5% 训练评分后的稳定性")]:
+            if (self.out / name).exists():
+                tables.append({"title": title, "rows": records(pd.read_csv(self.out / name))})
+        path = self.out / "structure_benchmark.csv"
+        if path.exists():
+            frame = pd.read_csv(path)
+            columns = ["density", "build_ms", "memory_mib", "lookup_median_us", "common_users_median_us", "update_median_us"]
+            frame = frame.groupby(["case", "level", "structure"], as_index=False)[columns].median()
+            tables.append({"title": "两种存储结构：相同条件下的中位数", "rows": records(frame)})
+        extras = {}
+        for name in ["database_benchmark.json", "paired_bootstrap.json", "explanation_audit.json"]:
+            if (self.out / name).exists():
+                extras[name] = json.loads((self.out / name).read_text(encoding="utf-8"))
+        return {"tables": tables, "extra": extras, "cleaning": self.dataset.report,
+                "serving_run": self.manifest["serving_run_id"], "database": self.store.engine.dialect.name}
+
+
+class CinemaHandler(BaseHTTPRequestHandler):
+    server_version = "TasteLab/0.2"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
+    def payload(self, status, content, content_type="application/json; charset=utf-8"):
+        if not isinstance(content, bytes):
+            content = json.dumps(content, ensure_ascii=False, allow_nan=False,
+                                 default=lambda x: x.item() if isinstance(x, np.generic) else str(x)).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store" if content_type.startswith("application/json") else "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.end_headers()
+        try:
+            self.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_GET(self):
+        if not self.local_host():
+            return self.payload(403, {"error": "请通过本机地址访问"})
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
+        if path.startswith("/api/") and not self.same_origin():
+            return self.payload(403, {"error": "只接受本地页面访问"})
+        params = {k: v[-1] for k, v in parse_qs(parsed.query).items()}
+        app = self.server.cinema
+        try:
+            if path == "/api/health":
+                return self.payload(200, b"taste-lab-web", "text/plain; charset=utf-8")
+            if path.startswith("/api/"):
+                with app.lock:
+                    app.job_status()
+                    app.reload()
+                    if path == "/api/bootstrap":
+                        result = app.bootstrap()
+                    elif path == "/api/recommendations":
+                        result = app.recommendations(params)
+                    elif path == "/api/movie":
+                        result = app.detail(params.get("id", "1"), params.get("user", "1"))
+                    elif path == "/api/similar":
+                        result = app.similar(params.get("id", "483"), params.get("user", "1"))
+                    elif path == "/api/catalog":
+                        result = app.catalog(params.get("q", ""), integer(params.get("limit", 60), "查询数量", 1, 1682))
+                    elif path == "/api/history":
+                        result = app.history(params.get("user", "1"))
+                    elif path == "/api/favorites":
+                        result = app.favorites()
+                    elif path == "/api/experiments":
+                        result = app.experiments()
+                    elif path == "/api/analysis":
+                        result = app.analysis()
+                    elif path == "/api/training":
+                        result = app.job_status()
+                    elif path.startswith("/api/export/"):
+                        name = path.rsplit("/", 1)[-1]
+                        if name not in EXPORTS or not (app.out / name).is_file():
+                            return self.payload(404, {"error": "没有这个实验文件"})
+                        return self.payload(200, (app.out / name).read_bytes(),
+                                            "text/csv; charset=utf-8" if name.endswith(".csv") else "application/json; charset=utf-8")
+                    else:
+                        return self.payload(404, {"error": "接口不存在"})
+                return self.payload(200, result)
+            relative = "index.html" if path == "/" else path.lstrip("/")
+            target = (WEB / relative).resolve()
+            if not target.is_relative_to(WEB.resolve()) or not target.is_file():
+                return self.payload(404, {"error": "页面不存在"})
+            kind = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+            if target.suffix == ".js":
+                kind = "application/javascript"
+            content = target.read_bytes()
+            if content.startswith(b"\x89PNG\r\n\x1a\n"):
+                kind = "image/png"
+            self.payload(200, content, kind + ("; charset=utf-8" if kind.startswith("text/") else ""))
+        except (ValueError, KeyError) as error:
+            self.payload(400, {"error": str(error)})
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            self.payload(500, {"error": "读取数据失败，请查看演示日志后重试"})
+
+    def do_POST(self):
+        if not self.local_host():
+            return self.payload(403, {"error": "请通过本机地址访问"})
+        if not self.same_origin():
+            return self.payload(403, {"error": "只接受本地页面提交"})
+        tokens = self.headers.get_all("X-TasteLab-CSRF", [])
+        if len(tokens) != 1 or not tokens[0].isascii() or not secrets.compare_digest(tokens[0], self.server.cinema.csrf_token):
+            return self.payload(403, {"error": "页面校验已失效，请刷新页面后重试"})
+        if len(self.headers.get_all("Content-Type", [])) != 1 or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.payload(415, {"error": "请提交 JSON"})
+        app = self.server.cinema
+        try:
+            if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) != 1:
+                return self.payload(400, {"error": "请求长度格式不正确"})
+            if self.path in {"/api/import/preview", "/api/retrain"}:
+                quota = 12 if self.path.endswith("preview") else 3
+                if not app.request_budget.allow(self.path, quota, 60):
+                    return self.payload(429, {"error": "操作较频繁，请稍后重试"})
+            limit = 20 * 1024 * 1024 if self.path == "/api/import/preview" else 256 * 1024 if self.path == "/api/import/commit" else 8192
+            size = integer(self.headers.get("Content-Length", 0), "提交大小", 0, limit)
+            content = self.rfile.read(size)
+            if len(content) != size:
+                raise ValueError("提交内容不完整")
+            body = strict_json(content or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("提交内容必须是对象")
+            with app.lock:
+                app.job_status()
+                app.reload()
+                if self.path == "/api/rating":
+                    user, movie = app.user(body.get("user")), app.movie_id(body.get("movie"))
+                    if user == 0:
+                        value = body.get("rating")
+                        if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value) or not .5 <= value <= 5:
+                            raise ValueError("个人评分须在 0.5 到 5 之间")
+                        rating = float(value)
+                        result = app.personal_rating(movie, rating)
+                    else:
+                        rating = integer(body.get("rating"), "评分", 1, 5)
+                        if app.training:
+                            return self.payload(409, {"error": "正在生成新模型，请完成后再修改评分"})
+                        app.store.set_rating(user, movie, rating)
+                        result = {"saved": True, "stale": True, "rating": rating}
+                elif self.path == "/api/import/preview":
+                    result = app.preview_import(body)
+                elif self.path == "/api/favorite":
+                    result = app.set_favorite(body)
+                elif self.path == "/api/import/commit":
+                    result = app.commit_import(body)
+                elif self.path == "/api/personal/match":
+                    record = body.get("record_id")
+                    if not isinstance(record, str):
+                        raise ValueError("观影记录编号不正确")
+                    app.library.match(record, app.movie_id(body.get("movie")))
+                    app.invalidate_personal()
+                    result = {"saved": True, "summary": app.personal().summary()}
+                elif self.path == "/api/personal/remove":
+                    record = body.get("record_id")
+                    if not isinstance(record, str):
+                        raise ValueError("观影记录编号不正确")
+                    app.library.remove(record)
+                    app.invalidate_personal()
+                    result = {"removed": True, "summary": app.personal().summary()}
+                elif self.path == "/api/retrain":
+                    result = app.start_training()
+                else:
+                    return self.payload(404, {"error": "接口不存在"})
+            self.payload(200, result)
+        except TimeoutError:
+            self.payload(408, {"error": "提交超时，请重试"})
+        except (ValueError, KeyError) as error:
+            self.payload(400, {"error": str(error)})
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            self.payload(500, {"error": "操作未完成，请查看演示日志"})
+
+    def local_host(self):
+        port = self.server.server_address[1]
+        return len(self.headers.get_all("Host", [])) == 1 and self.headers.get("Host", "") in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def same_origin(self):
+        origins = self.headers.get_all("Origin", [])
+        sites = self.headers.get_all("Sec-Fetch-Site", [])
+        if len(origins) > 1 or len(sites) > 1:
+            return False
+        if sites and sites[0] not in {"same-origin", "none"}:
+            return False
+        return not origins or origins[0] == f'http://{self.headers.get("Host", "")}'
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8501)
+    args = parser.parse_args()
+    app = Cinema()
+    server = LocalHTTPServer(("127.0.0.1", args.port), CinemaHandler)
+    server.cinema = app
+    print(f"映合 Cinema · http://127.0.0.1:{args.port}", flush=True)
+    try:
+        server.serve_forever(poll_interval=.25)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        app.store.engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

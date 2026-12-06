@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File deploy\install-autostart.ps1 -Remove
 
 ## 9. 公网入口（洛杉矶 VPS + Caddy + SSH 反向隧道 + 自有域名）
 
-日期：2026-12-06。主入口：`https://jiecuoren.cn`（自有域名，Let's Encrypt 自动签发）；备用入口：`https://117-55-228-109.sslip.io`（Caddy 同时保留，DNS 或证书出问题时可直接回退）。
+日期：2026-12-06。主入口：`https://jiecuoren.cn` 与 `https://movie.jiecuoren.cn`（自有域名，Let's Encrypt 自动签发）；备用入口：`https://117-55-228-109.sslip.io`（Caddy 同时保留，DNS 或证书出问题时可直接回退）。
 
 链路：
 
@@ -129,6 +129,7 @@ powershell -ExecutionPolicy Bypass -File deploy\install-autostart.ps1 -Remove
 | `/api/bootstrap` | `setup_required: true`，**`setup_allowed: false`**——公网无法创建管理员 |
 | 跨站写请求（`Origin: http://evil.example`） | 403 |
 | 同源未登录写请求 | 401 |
+| `https://movie.jiecuoren.cn/` | 200，证书受信任（Let's Encrypt 自动签发） |
 | 备用入口 `117-55-228-109.sslip.io` | 200 |
 | 局域网 `https://<LAN_IP>:9443` | 200；`8080` → 301 |
 | VPS fail2ban | sshd jail 生效，已封禁爆破 IP |
@@ -139,6 +140,6 @@ powershell -ExecutionPolicy Bypass -File deploy\install-autostart.ps1 -Remove
 1. **SSH 仍允许密码登录**：靠 fail2ban 兜底，长期应改成仅密钥（需先确认 iPad/手机端的登录方式）。
 2. **隧道是单点**：家里进程或网络断了公网立即 502；脚本会重连，但没有第二出口。
 3. **延迟**：洛杉矶往返，首屏约 200–300 ms；换香港/新加坡节点会明显改善。
-4. **子域名**：`movie.jiecuoren.cn` 需要在阿里云解析里加一条 `movie` 的 A 记录，再在 `deploy/caddy/Caddyfile` 增加站点块；当前只用了根域名。
+4. **子域名**：`movie.jiecuoren.cn` 已上线（阿里云 A 记录 + Caddy 站点块 + nginx `server_name` + 后端 `PUBLIC_HOSTS`），证书同样是 Let's Encrypt 自动签发。
 5. **局域网访问**依赖一次性防火墙规则（`deploy/open-firewall.ps1`，管理员运行，规则 `movie_catalog_lab https/http`，profile=any）。
 6. `default_server` 块必须保持 `server_name _`，否则域名会被精确匹配到「返回 444」的兜底块——`set_domain.py` 早期版本踩过这个坑，现已修正。

@@ -114,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File deploy\install-autostart.ps1 -Remove
 - **家里不开任何公网入站端口**：隧道由家里主动连出，Windows 防火墙不需要对公网放行。
 - **域名**：`jiecuoren.cn` 在阿里云注册（实名已过），DNS 用阿里云自带解析，A 记录 `@ → 117.55.228.109`。
 - **证书**：Caddy 自动 ACME（HTTP-01），2026-12-06 首次签发成功，到期前自动续期；`Strict-Transport-Security: max-age=31536000; includeSubDomains`。
-- **Caddy 配置真身**：`deploy/caddy/Caddyfile`（两个站点块：正式域名 + sslip 备用）；VPS 上是 `/etc/caddy/Caddyfile`，日志 `/var/lib/caddy/logs/movie.log`。
+- **Caddy 配置真身**：`deploy/caddy/Caddyfile`（三个站点块：根域、movie 子域、sslip 备用）；VPS 上是 `/etc/caddy/Caddyfile`，日志 `/var/lib/caddy/logs/movie.log`。
 - **隧道**：`scripts/start_tunnel.py`（断线指数退避重连，`--check` 只验证 SSH 可达）；`deploy/autostart.cmd` 开机同时拉起 `start_proxy.py` 和它。
 - **重复启动保护**：`start_proxy.py` 会先检查 8501/9443，已被占用就直接退出，避免多个 nginx 实例抢连接。
 - **切换域名**：`python scripts/set_domain.py <域名>` 一次改三处（Caddyfile 站点名、nginx `server_name`、后端 `PUBLIC_HOSTS`），再分发 + 重启即可。

@@ -9,10 +9,10 @@
 | nginx HTTPS | `0.0.0.0:9443` | 唯一对外入口，TLS 1.2/1.3（8443 被 Tailscale 占用，所以换 9443） |
 | nginx HTTP | `0.0.0.0:8080` | 301 → `https://<host>:9443`，不提供明文页面 |
 | 后端 | `127.0.0.1:8501` | `python -m engine.web --proxy --port 8501`，回环监听 |
-| nginx | `<NGINX_HOME>`（`NGINX_HOME` 可覆盖） | 1.30.8 |
-| 证书 | `<NGINX_HOME>\conf\certs\movie.crt` + `movie.key` | 自签名，1095 天，SAN 含本机名与局域网 IPv4 |
+| nginx | `C:\nginx`（`NGINX_HOME` 可覆盖） | 1.30.8 |
+| 证书 | `C:\nginx\conf\certs\movie.crt` + `movie.key` | 自签名，1095 天，SAN 含本机名与局域网 IPv4 |
 
-运行时配置是 `<NGINX_HOME>\conf\movie_catalog_lab.conf`，由启动脚本从 `deploy/nginx/nginx.conf` 复制；改配置改模板，不要手工改运行副本。
+运行时配置是 `C:\nginx\conf\movie_catalog_lab.conf`，由启动脚本从 `deploy/nginx/nginx.conf` 复制；改配置改模板，不要手工改运行副本。
 
 ## 2. 启动、停止与证书
 
@@ -26,7 +26,7 @@
 
 ```
 .venv\Scripts\python.exe deploy\nginx\make_cert.py --force
-.venv\Scripts\python.exe deploy\nginx\make_cert.py --force --san <HOME_TAILSCALE_IP>
+.venv\Scripts\python.exe deploy\nginx\make_cert.py --force --san 100.74.2.51
 ```
 
 自签名证书浏览器会警告，手动信任一次即可；局域网其他设备用 `https://<本机IP>:9443`，证书 SAN 已包含自动探测到的 10/8、172.16/12、192.168/16 地址，其他网段（例如 Tailscale 的 100.x）要像上面那样补 `--san`。换成正式证书后把 `nginx.conf` 里的 `Strict-Transport-Security` 从 `max-age=0` 调到正常值。

@@ -1,5 +1,47 @@
 # 电影口味匹配与热门偏差校准
 
+> 一个用真实 MovieLens 100K 评分做的电影推荐实验：偏置校准 ItemKNN、个人热门校准、可复核解释、多人账号与局域网/公网部署。
+>
+> 仓库只包含程序本身。**数据库由程序首次运行时自动创建**（空库），**MovieLens 原始数据在首次训练时自动下载**——两者都不需要你手动准备，也不会随仓库分发。
+
+## 快速开始
+
+```bash
+# 1) 环境（Windows 双击 安装依赖.cmd 等价）
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+
+# 2) 准备数据与模型（首次会从 GroupLens 官方地址下载 ml-100k）
+.venv\Scripts\python -m engine.cli prepare
+
+# 3) 启动（三选一）
+#    启动演示.cmd            仅本机
+#    启动局域网多人版.cmd     局域网多人账号
+#    启动反向代理版.cmd       HTTPS + nginx（见 docs/reverse-proxy.md）
+```
+
+离线或在墙内下载慢时，也可以手动把官方 `ml-100k.zip` 放进 `data/` 再跑第 2 步。
+
+## 仓库结构
+
+| 目录 | 内容 |
+| --- | --- |
+| `engine/` | 推荐模型、账号与会话、CSRF/审计、导入解析、CLI |
+| `web/` | 前端页面（原生 HTML/CSS/JS，不依赖 CDN） |
+| `tests/` | 113 项测试：模型、账号隔离、CSRF、导入协议、反代、两步验证 |
+| `scripts/` | 启动、版本快照、证书生成、公网隧道、域名切换、发布导出 |
+| `deploy/` | nginx / Caddy 配置、开机自启、防火墙脚本 |
+| `docs/` | 多人版说明、安全验证、反向代理与公网入口 |
+| `history/` | 10 个历史版本的**源码快照**（已剔除数据库与图片） |
+
+## 数据与隐私
+
+- `data/catalog.sqlite` 是**你的**数据（观影记录、账号、口令哈希、TOTP 密钥），因此不随仓库分发；
+- MovieLens 100K 由 [GroupLens](https://grouplens.org/datasets/movielens/100k/) 提供，遵循其使用条件；
+- 电影海报不随仓库分发，缺失时页面自动使用文字封面。
+
+详见 [PUBLISHING.md](PUBLISHING.md)。
+
 本项目对应 T2 电影相似推荐，采用模型训练路线。已实现真实 MovieLens 100K 数据导入、评分关系管理、偏置校准 ItemKNN、个人热门校准、Bias-MF 对照、可复核解释，以及数据结构和离线推荐实验。
 
 2026-11-29 已扩展为局域网多人账号版：注册登录、独立评分/档案/收藏、管理员账号管理，以及账号隔离的 TLA+ 有限模型检查。双击 `启动局域网多人版.cmd` 开始使用，先在服务器本机创建管理员，再由其他设备注册成员。完整说明见 [多人版使用与验证报告](docs/multiuser.md)。之前的单人安全版已完整备份，更早的局部快照也保留，见 [版本清单](../movie_catalog_lab_versions/版本清单.md)。

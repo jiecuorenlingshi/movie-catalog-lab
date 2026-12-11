@@ -21,7 +21,7 @@ HEALTH = "movie-catalog-web"
 DEFAULT_NGINX = Path(os.environ.get("NGINX_HOME", r"<NGINX_HOME>"))
 # 对外入口（VPS 反代 / sslip 主机名）需要出现在后端 Host 白名单里
 PUBLIC_HOSTS = [h.strip() for h in os.environ.get(
-    "MOVIE_PUBLIC_HOSTS", "117.55.228.109,jiecuoren.cn,117-55-228-109.sslip.io").split(",") if h.strip()]
+    "MOVIE_PUBLIC_HOSTS", "117.55.228.109,jiecuoren.cn,movie.jiecuoren.cn,117-55-228-109.sslip.io").split(",") if h.strip()]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

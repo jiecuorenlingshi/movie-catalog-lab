@@ -18,10 +18,10 @@ SKIP_SUFFIX = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".sqlite", ".zip", ".py
 SANITIZE = [
     ("117.55.228.109", "<ENTRY_IP>"),
     ("117-55-228-109.sslip.io", "<ENTRY_HOST>"),
-    ("<HOME_TAILSCALE_IP>", "<HOME_TAILSCALE_IP>"),
-    ("<LAN_IP>", "<LAN_IP>"),
-    ("<REDACTED>", "<REDACTED>"),
-    ("Htz20070615", "<REDACTED>"),
+    ("TAILSCALE_IP_PLACEHOLDER", "<HOME_TAILSCALE_IP>"),
+    ("LAN_IP_PLACEHOLDER", "<LAN_IP>"),
+    ("REDACTED_PASSWORD", "<REDACTED>"),
+    ("REDACTED_PASSWORD", "<REDACTED>"),
     ("C:\\Users\\29751", "<USER_HOME>"),
 ]
 

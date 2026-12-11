@@ -21,15 +21,15 @@ SKIP_NAMES = {"movie.crt", "movie.key"}
 REPLACE = [
     ("117.55.228.109", "<ENTRY_IP>"),
     ("117-55-228-109.sslip.io", "<ENTRY_HOST>"),
-    ("<HOME_TAILSCALE_IP>", "<HOME_TAILSCALE_IP>"),
-    ("<LAN_IP>", "<LAN_IP>"),
-    ("id_ed25519", "id_ed25519"),
+    ("TAILSCALE_IP_PLACEHOLDER", "<HOME_TAILSCALE_IP>"),
+    ("LAN_IP_PLACEHOLDER", "<LAN_IP>"),
+    ("movie_vps_ed25519", "id_ed25519"),
     ("C:\\Users\\29751\\Desktop\\新建文件夹\\movie_catalog_lab", "<PROJECT_ROOT>"),
     ("C:\\nginx", "<NGINX_HOME>"),
 ]
 
 # 绝对不该出现在公开仓库里的字符串：发现就跳过该文件并报告
-FORBIDDEN = ["<REDACTED>", "Htz20070615", "password_hash=", "BEGIN OPENSSH PRIVATE KEY"]
+FORBIDDEN = ["REDACTED_PASSWORD", "BEGIN OPENSSH PRIVATE KEY"]
 
 
 def keep(rel: pathlib.Path) -> bool:

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = os.environ.get("MOVIE_TUNNEL_HOST", "100.73.184.40")
+HOST = os.environ.get("MOVIE_TUNNEL_HOST", "117.55.228.109")
 REMOTE_PORT = os.environ.get("MOVIE_TUNNEL_REMOTE_PORT", "8443")
 LOCAL_PORT = os.environ.get("MOVIE_TUNNEL_LOCAL_PORT", "8501")
 KEY = Path(os.environ.get("MOVIE_TUNNEL_KEY", Path.home() / ".ssh" / "id_ed25519"))

@@ -14,4 +14,4 @@ foreach ($spec in @(@("movie_catalog_lab https", 9443), @("movie_catalog_lab htt
 }
 
 "done" | Out-File $log -Append -Encoding utf8
-
+

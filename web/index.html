@@ -1,88 +1,88 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#191c1d">
-  <meta name="description" content="把下一部电影交给你的口味。基于真实评分的电影发现与推荐实验。">
-  <title>为你放映</title>
-  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/cinema.css">
-  <link rel="stylesheet" href="/accounts.css">
-  <script src="/app.js" defer></script>
-  <script src="/motion.js" defer></script>
-  <script src="/cinema.js" defer></script>
-  <script src="/accounts.js" defer></script>
-  <script src="/diary.js" defer></script>
-</head>
-<body class="auth-pending">
-  <div class="ambient" aria-hidden="true"><div id="ambientImage"><div class="ambient-frame"></div><div class="ambient-frame"></div></div><div class="ambient-wash"></div><div class="grain"></div></div>
-  <a class="skip-link" href="#main">跳到内容</a>
-  <header class="topbar shell">
-    <button class="brand" data-view="discover" aria-label="首页"><img src="/assets/mark.svg" alt=""><span>电影口味实验室</span></button>
-    <nav class="nav-pill" aria-label="主导航">
-      <button class="active" data-view="discover" aria-current="page">发现</button>
-      <button data-view="similar">漫游</button>
-      <button data-view="favorites">喜欢 <span id="favoriteCount"></span></button>
-      <button data-view="history">观影档案</button>
-      <button data-view="lab">实验室</button>
-    </nav>
-    <div class="header-actions"><button class="search-trigger" id="openSearch" aria-label="搜索电影"><span data-icon="search"></span><span>寻找一部电影</span><kbd>Ctrl K</kbd></button><button class="avatar" id="openProfile" aria-label="切换评分用户">01</button></div>
-  </header>
-  <section id="accountGate" class="account-gate" hidden aria-labelledby="authTitle">
-    <div class="account-panel"><p class="eyebrow">A ROOM FOR YOUR TASTE</p><h1 id="authTitle">欢迎回来</h1><p id="authNote"></p>
-    <form id="accountForm"><label for="authUsername">账号</label><input id="authUsername" name="username" autocomplete="username" required pattern="[a-zA-Z0-9_]{3,24}" maxlength="24" placeholder="3—24 位字母、数字或下划线">
-    <label for="authPassword">密码</label><input id="authPassword" name="password" type="password" required minlength="12" maxlength="128" placeholder="至少 12 个字符" autocomplete="current-password">
-    <label for="authCode" id="authCodeLabel" hidden>两步验证码</label><input id="authCode" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="验证器里的 6 位数字" hidden>
-    <p id="authError" class="account-error" role="alert"></p><button id="authSubmit" type="submit" class="primary full-width">登录</button></form><button id="authSwitch" class="text-link" type="button">还没有账号？注册</button><p id="transportNote" class="fine-print" hidden>当前连接未加密，仅在可信局域网使用。请使用不与其他网站重复的演示密码。</p></div>
-  </section>
-  <main id="main" class="shell">
-    <div id="staleNotice" class="notice" hidden><span data-icon="info"></span><span>评分已更新。当前推荐仍使用上一版口味模型，新评分影片已从候选中排除。</span><button data-view="lab">更新模型 <span aria-hidden="true">↗</span></button></div>
-    <div id="loading" class="initial-loading"><span class="loading-orbit"></span><p>正在整理你的下一场放映</p></div>
-    <div id="fatalError" class="empty-state" hidden><h1>暂时没有连上放映室</h1><p id="fatalMessage"></p><button class="primary" id="retry">重新连接</button></div>
-
-    <section id="discover" class="view" hidden>
-      <div class="discovery-toolbar"><div><p class="eyebrow">YOUR NEXT FRAME</p><h1>下一部，与你合拍。</h1></div><button class="subtle-button" id="openTune"><span data-icon="sliders"></span><span id="currentMode">个人热门校准</span><span data-icon="chevronDown"></span></button></div>
-      <div id="discoveryContent"></div>
-      <div class="section-heading"><h2>下一幕，继续发现</h2><span class="heading-line"></span><span id="listCount" class="quiet"></span><div class="arrows"><button class="icon-button" id="railPrev" aria-label="向左浏览推荐"><span data-icon="arrowLeft"></span></button><button class="icon-button" id="railNext" aria-label="向右浏览推荐"><span data-icon="arrowRight"></span></button></div></div>
-      <div id="filmRail" class="film-rail"></div>
-      <div class="diary-entry"><p id="personalWelcome"></p><button class="subtle-button" data-open-import><span data-icon="download"></span>导入豆瓣记录</button></div>
-      <section class="taste-note" aria-label="热门与小众分布"><div><p class="eyebrow">A LITTLE MORE YOU</p><h2>热门与小众，都有你的坐标。</h2><p>依照你喜欢过的电影，调整这份片单的热度分布。</p></div><div id="tasteChart" class="taste-chart"></div></section>
-    </section>
-
-    <section id="similar" class="view" hidden aria-label="电影漫游">
-      <div class="space-top"><button class="subtle-button" data-view="discover"><span data-icon="arrowLeft"></span>返回发现</button><div class="space-heading"><p class="eyebrow">FOLLOW THE CONNECTION</p><h1 id="spaceTitle">从一部电影出发</h1></div><button class="subtle-button" id="changeSeed"><span data-icon="search"></span>换一部电影</button></div>
-      <div id="similarContent"></div>
-    </section>
-    <section id="favorites" class="view" hidden><div class="page-heading"><div><p class="eyebrow">THE FILMS YOU KEEP</p><h1>我喜欢的电影</h1><p id="favoritesSummary" class="page-description">把喜欢留下，让故事继续。</p></div><button class="subtle-button" data-view="discover">继续发现 <span data-icon="arrowRight"></span></button></div><div class="history-toolbar"><label class="input-wrap"><span data-icon="search"></span><input id="favoritesFilter" placeholder="查找喜欢的电影" aria-label="查找喜欢的电影"></label><label class="select-wrap">排序<select id="favoritesOrder"><option value="recent">最近喜欢</option><option value="title">电影名称</option><option value="year">上映年份</option></select></label></div><div id="favoritesGrid" class="favorites-grid"></div></section>
-
-    <section id="history" class="view" hidden><div class="page-heading"><div><p class="eyebrow">YOUR FILM DIARY</p><h1>看过的电影，留下了线索。</h1><p class="page-description" id="historySummary"></p></div><div class="history-actions"><button class="subtle-button" data-open-import><span data-icon="download"></span>导入豆瓣记录</button><button class="subtle-button" id="addRating"><span data-icon="plus"></span>记一部电影</button></div></div><div class="history-toolbar"><label class="input-wrap"><span data-icon="search"></span><input id="historyFilter" placeholder="在观影记录中查找" aria-label="搜索评分记录"></label><label class="select-wrap">排序<select id="historyOrder"><option value="recent">最近评分</option><option value="highest">评分从高到低</option><option value="title">电影名称</option></select></label></div><div id="historyGrid" class="history-grid"></div><button class="subtle-button show-more" id="moreHistory" hidden>继续展开 <span data-icon="chevronDown"></span></button></section>
-
-    <section id="lab" class="view" hidden><div class="page-heading"><div><p class="eyebrow">BEHIND THE RECOMMENDATION</p><h1>每一次推荐，都有据可查。</h1><p class="page-description">真实实验记录 · 同一数据划分 · 完整候选目录</p></div><button class="subtle-button" id="retrain"><span data-icon="refresh"></span>生成新模型</button></div><div id="labContent"></div></section>
-    <footer class="footer"><span>电影口味实验室</span><span>MovieLens 100K · 历史电影收藏</span><button id="about">关于数据与图像</button></footer>
-  </main>
-
-  <dialog id="movieDialog" class="movie-dialog" aria-label="电影详情"><button class="dialog-close icon-button" data-close="movieDialog" aria-label="关闭电影详情"><span data-icon="close"></span></button><div id="movieContent"></div></dialog>
-  <dialog id="searchDialog" class="search-dialog" aria-label="查找电影"><div class="search-box"><span data-icon="search"></span><input id="searchInput" autocomplete="off" placeholder="输入中文或英文片名…" aria-label="搜索电影"><button class="key-button" data-close="searchDialog">ESC</button></div><div class="search-meta" id="searchMeta">从经典电影里，找到下一场故事</div><div id="searchResults" class="search-results"></div></dialog>
-  <dialog id="tuneDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="tuneDialog" aria-label="关闭推荐设置"><span data-icon="close"></span></button><p class="eyebrow">TUNE YOUR TASTE</p><h2>让片单更合拍。</h2><p class="dialog-intro">选择推荐方式，感受同一份口味的不同排列。</p><form id="tuneForm"><label class="field-label" for="modeInput">推荐方式</label><select id="modeInput"><option value="personal">个人热门校准</option><option value="taste">仅口味匹配</option><option value="penalty">统一热门惩罚</option></select><div id="betaField"><div class="range-heading"><label for="betaInput">热门偏好匹配力度</label><output id="betaValue">0.30</output></div><input id="betaInput" type="range" min="0" max="0.5" step="0.05" value="0.3"><div class="range-labels"><span>优先预测评分</span><span>更贴近历史热度分布</span></div></div><label class="field-label" for="genreInput">这次想看的类型</label><select id="genreInput"><option value="">不限类型</option></select><label class="field-label" for="recommendCount">片单长度</label><select id="recommendCount"><option value="6">6 部</option><option value="10">10 部</option><option value="20" selected>20 部</option></select><p class="fine-print" id="modeHelp">排序会变化，个人预测评分保持原来的计算方式。</p><button type="submit" class="primary full-width">更新我的片单 <span data-icon="arrowRight"></span></button></form></dialog>
-  <dialog id="profileDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="profileDialog" aria-label="关闭账号面板"><span data-icon="close"></span></button><p class="eyebrow">YOUR OWN POINT OF VIEW</p><h2 id="accountName">我的账号</h2><p class="dialog-intro" id="accountRole">独立观影档案</p><form id="profileForm"><label class="field-label" for="userInput">观影档案</label><select id="userInput"></select><p class="fine-print">“我的观影档案”属于当前账号，其他编号是 MovieLens 匿名演示用户。</p><button class="primary full-width" type="submit">进入这份片单 <span data-icon="arrowRight"></span></button></form><button class="text-link profile-import" data-open-import>导入我的豆瓣记录 ↗</button><div class="account-actions"><button id="manageAccounts" class="text-link" hidden>管理账号与旧档案</button><button id="logoutAccount" class="text-link">退出登录</button></div><button id="openTotp" class="text-link" type="button">两步验证</button><form id="totpForm" class="password-form" hidden><p class="fine-print" id="totpNote"></p><p class="totp-secret" id="totpSecretWrap" hidden>密钥：<code id="totpSecret"></code></p><a id="totpUri" class="text-link" href="#" hidden>在验证器里打开</a><label class="field-label" for="totpCode" id="totpCodeLabel" hidden>6 位验证码</label><input id="totpCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" hidden><label class="field-label" for="totpPassword" id="totpPasswordLabel" hidden>当前密码</label><input id="totpPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" hidden><button class="subtle-button" type="submit" id="totpSubmit">确认</button></form><div id="totpCodesWrap" hidden><p class="fine-print">恢复码只显示这一次，每个只能用一次。请抄到离线位置；验证器丢失时用它登录。</p><ul id="totpCodes" class="code-list"></ul><button id="regenRecovery" class="text-link" type="button">重新生成恢复码</button></div><button id="openPassword" class="text-link" type="button">修改密码</button><form id="passwordForm" class="password-form" hidden><label class="field-label" for="oldPassword">当前密码</label><input id="oldPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" required><label class="field-label" for="newPassword">新密码（12—128 个字符）</label><input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><button class="subtle-button" type="submit">更新密码并重新登录</button><p class="fine-print" id="passwordNote"></p></form></dialog>
-  <dialog id="accountsDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="accountsDialog" aria-label="关闭账号管理"><span data-icon="close"></span></button><p class="eyebrow">THE SHARED SCREENING ROOM</p><h2>账号管理</h2><p class="fine-print">管理账号状态。停用会立即注销该账号的所有登录。</p><div id="accountList"></div><p id="legacyInfo" class="dialog-intro"></p><button id="claimLegacy" class="primary">将旧档案认领到我的账号</button></dialog>
-  <dialog id="importDialog" class="import-dialog" aria-labelledby="importTitle">
-    <button class="dialog-close icon-button" data-close="importDialog" aria-label="关闭导入"><span data-icon="close"></span></button>
-    <p class="eyebrow">BRING YOUR FILM DIARY</p><h2 id="importTitle">把看过的故事，带到这里。</h2>
-    <p class="dialog-intro">导入自己的 CSV 或 JSON 观影记录。先确认影片与评分，再保存到当前账号。</p>
-    <form id="importForm">
-      <label class="import-file" for="diaryFile"><span data-icon="download"></span><strong>选择观影记录文件</strong><span>CSV / JSON · 最多 5 MB、10,000 条记录</span><input id="diaryFile" type="file" accept=".csv,.json,text/csv,application/json"></label>
-      <div class="import-options"><label>文件中的个人评分<select id="importScale"><option value="5">五星制（1—5）</option><option value="10">十分制（1—10，转为五星）</option></select></label><button class="primary" id="previewImport" type="submit">预览与匹配 <span data-icon="arrowRight"></span></button></div>
-      <p class="fine-print">“星级 / stars”和“Rating10”会按字段识别分制。空评分或 0 表示未评分；没有状态列时按“看过”导入。原文件不会保存。</p>
-      <details class="import-format"><summary>查看格式与模板，或粘贴文件内容</summary><p>支持中文与英文列名。至少包含“片名 / title”，建议提供年份、个人评分、状态、豆瓣 ID。JSON 支持记录数组、records / items / movies / data 对象，以及按 collect / wish / do 分组的记录。不同来源的导出格式可能需要整理。</p><div class="template-links"><a href="/examples/douban-template.csv" download>下载 CSV 示例</a><a href="/examples/douban-template.json" download>下载 JSON 示例</a></div><label for="diaryText">也可以粘贴 CSV 或 JSON 内容（粘贴内容优先）</label><textarea id="diaryText" rows="4" spellcheck="false" placeholder="片名,年份,个人评分,状态&#10;Toy Story,1995,5,看过"></textarea><p>示例中的评分为虚构演示数据。文件中的短评、账号资料与登录信息不会导入。</p></details>
-    </form>
-    <p id="importError" class="import-error" role="alert" hidden></p>
-    <div id="importPreview" hidden></div>
-  </dialog>
-  <dialog id="aboutDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="aboutDialog" aria-label="关闭说明"><span data-icon="close"></span></button><p class="eyebrow">ABOUT THE DATA</p><h2>电影之外，保持诚实。</h2><div class="about-copy"><p>推荐来自 MovieLens 100K 的历史评分。个人预测使用五星制，表示模型对评分的估计，不是电影的客观质量或观看概率。</p><p>首页使用独立训练的演示模型。实验室中的测试成绩属于保留测试集的实验模型，两个范围分别记录。</p><p>部分电影提供中文别名与公开海报，原始片名可在详情中查看。海报来自 Wikipedia / Wikimedia，详情页提供对应来源链接；图像权利归各自权利人。未缓存海报的影片显示文字封面。</p><p>界面参考 Folia 的氛围、排版与内容层次，使用独立编写的页面实现。</p></div><a class="text-link" href="https://grouplens.org/datasets/movielens/100k/" target="_blank" rel="noreferrer">MovieLens 数据说明 ↗</a></dialog>
-  <dialog id="watchDialog" class="small-dialog" aria-label="电影观看入口"><button class="dialog-close icon-button" data-close="watchDialog" aria-label="关闭观看入口"><span data-icon="close"></span></button><div id="watchContent"></div></dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite" popover="manual"></div>
-</body>
-</html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191c1d">
+  <meta name="description" content="把下一部电影交给你的口味。基于真实评分的电影发现与推荐实验。">
+  <title>为你放映</title>
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/cinema.css">
+  <link rel="stylesheet" href="/accounts.css">
+  <script src="/app.js" defer></script>
+  <script src="/motion.js" defer></script>
+  <script src="/cinema.js" defer></script>
+  <script src="/accounts.js" defer></script>
+  <script src="/diary.js" defer></script>
+</head>
+<body class="auth-pending">
+  <div class="ambient" aria-hidden="true"><div id="ambientImage"><div class="ambient-frame"></div><div class="ambient-frame"></div></div><div class="ambient-wash"></div><div class="grain"></div></div>
+  <a class="skip-link" href="#main">跳到内容</a>
+  <header class="topbar shell">
+    <button class="brand" data-view="discover" aria-label="首页"><img src="/assets/mark.svg" alt=""><span>电影口味实验室</span></button>
+    <nav class="nav-pill" aria-label="主导航">
+      <button class="active" data-view="discover" aria-current="page">发现</button>
+      <button data-view="similar">漫游</button>
+      <button data-view="favorites">喜欢 <span id="favoriteCount"></span></button>
+      <button data-view="history">观影档案</button>
+      <button data-view="lab">实验室</button>
+    </nav>
+    <div class="header-actions"><button class="search-trigger" id="openSearch" aria-label="搜索电影"><span data-icon="search"></span><span>寻找一部电影</span><kbd>Ctrl K</kbd></button><button class="avatar" id="openProfile" aria-label="切换评分用户">01</button></div>
+  </header>
+  <section id="accountGate" class="account-gate" hidden aria-labelledby="authTitle">
+    <div class="account-panel"><p class="eyebrow">A ROOM FOR YOUR TASTE</p><h1 id="authTitle">欢迎回来</h1><p id="authNote"></p>
+    <form id="accountForm"><label for="authUsername">账号</label><input id="authUsername" name="username" autocomplete="username" required pattern="[a-zA-Z0-9_]{3,24}" maxlength="24" placeholder="3—24 位字母、数字或下划线">
+    <label for="authPassword">密码</label><input id="authPassword" name="password" type="password" required minlength="12" maxlength="128" placeholder="至少 12 个字符" autocomplete="current-password">
+    <label for="authCode" id="authCodeLabel" hidden>两步验证码</label><input id="authCode" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="验证器里的 6 位数字" hidden>
+    <p id="authError" class="account-error" role="alert"></p><button id="authSubmit" type="submit" class="primary full-width">登录</button></form><button id="authSwitch" class="text-link" type="button">还没有账号？注册</button><p id="transportNote" class="fine-print" hidden>当前连接未加密，仅在可信局域网使用。请使用不与其他网站重复的演示密码。</p></div>
+  </section>
+  <main id="main" class="shell">
+    <div id="staleNotice" class="notice" hidden><span data-icon="info"></span><span>评分已更新。当前推荐仍使用上一版口味模型，新评分影片已从候选中排除。</span><button data-view="lab">更新模型 <span aria-hidden="true">↗</span></button></div>
+    <div id="loading" class="initial-loading"><span class="loading-orbit"></span><p>正在整理你的下一场放映</p></div>
+    <div id="fatalError" class="empty-state" hidden><h1>暂时没有连上放映室</h1><p id="fatalMessage"></p><button class="primary" id="retry">重新连接</button></div>
+
+    <section id="discover" class="view" hidden>
+      <div class="discovery-toolbar"><div><p class="eyebrow">YOUR NEXT FRAME</p><h1>下一部，与你合拍。</h1></div><button class="subtle-button" id="openTune"><span data-icon="sliders"></span><span id="currentMode">个人热门校准</span><span data-icon="chevronDown"></span></button></div>
+      <div id="discoveryContent"></div>
+      <div class="section-heading"><h2>下一幕，继续发现</h2><span class="heading-line"></span><span id="listCount" class="quiet"></span><div class="arrows"><button class="icon-button" id="railPrev" aria-label="向左浏览推荐"><span data-icon="arrowLeft"></span></button><button class="icon-button" id="railNext" aria-label="向右浏览推荐"><span data-icon="arrowRight"></span></button></div></div>
+      <div id="filmRail" class="film-rail"></div>
+      <div class="diary-entry"><p id="personalWelcome"></p><button class="subtle-button" data-open-import><span data-icon="download"></span>导入豆瓣记录</button></div>
+      <section class="taste-note" aria-label="热门与小众分布"><div><p class="eyebrow">A LITTLE MORE YOU</p><h2>热门与小众，都有你的坐标。</h2><p>依照你喜欢过的电影，调整这份片单的热度分布。</p></div><div id="tasteChart" class="taste-chart"></div></section>
+    </section>
+
+    <section id="similar" class="view" hidden aria-label="电影漫游">
+      <div class="space-top"><button class="subtle-button" data-view="discover"><span data-icon="arrowLeft"></span>返回发现</button><div class="space-heading"><p class="eyebrow">FOLLOW THE CONNECTION</p><h1 id="spaceTitle">从一部电影出发</h1></div><button class="subtle-button" id="changeSeed"><span data-icon="search"></span>换一部电影</button></div>
+      <div id="similarContent"></div>
+    </section>
+    <section id="favorites" class="view" hidden><div class="page-heading"><div><p class="eyebrow">THE FILMS YOU KEEP</p><h1>我喜欢的电影</h1><p id="favoritesSummary" class="page-description">把喜欢留下，让故事继续。</p></div><button class="subtle-button" data-view="discover">继续发现 <span data-icon="arrowRight"></span></button></div><div class="history-toolbar"><label class="input-wrap"><span data-icon="search"></span><input id="favoritesFilter" placeholder="查找喜欢的电影" aria-label="查找喜欢的电影"></label><label class="select-wrap">排序<select id="favoritesOrder"><option value="recent">最近喜欢</option><option value="title">电影名称</option><option value="year">上映年份</option></select></label></div><div id="favoritesGrid" class="favorites-grid"></div></section>
+
+    <section id="history" class="view" hidden><div class="page-heading"><div><p class="eyebrow">YOUR FILM DIARY</p><h1>看过的电影，留下了线索。</h1><p class="page-description" id="historySummary"></p></div><div class="history-actions"><button class="subtle-button" data-open-import><span data-icon="download"></span>导入豆瓣记录</button><button class="subtle-button" id="addRating"><span data-icon="plus"></span>记一部电影</button></div></div><div class="history-toolbar"><label class="input-wrap"><span data-icon="search"></span><input id="historyFilter" placeholder="在观影记录中查找" aria-label="搜索评分记录"></label><label class="select-wrap">排序<select id="historyOrder"><option value="recent">最近评分</option><option value="highest">评分从高到低</option><option value="title">电影名称</option></select></label></div><div id="historyGrid" class="history-grid"></div><button class="subtle-button show-more" id="moreHistory" hidden>继续展开 <span data-icon="chevronDown"></span></button></section>
+
+    <section id="lab" class="view" hidden><div class="page-heading"><div><p class="eyebrow">BEHIND THE RECOMMENDATION</p><h1>每一次推荐，都有据可查。</h1><p class="page-description">真实实验记录 · 同一数据划分 · 完整候选目录</p></div><button class="subtle-button" id="retrain"><span data-icon="refresh"></span>生成新模型</button></div><div id="labContent"></div></section>
+    <footer class="footer"><span>电影口味实验室</span><span>MovieLens 100K · 历史电影收藏</span><button id="about">关于数据与图像</button></footer>
+  </main>
+
+  <dialog id="movieDialog" class="movie-dialog" aria-label="电影详情"><button class="dialog-close icon-button" data-close="movieDialog" aria-label="关闭电影详情"><span data-icon="close"></span></button><div id="movieContent"></div></dialog>
+  <dialog id="searchDialog" class="search-dialog" aria-label="查找电影"><div class="search-box"><span data-icon="search"></span><input id="searchInput" autocomplete="off" placeholder="输入中文或英文片名…" aria-label="搜索电影"><button class="key-button" data-close="searchDialog">ESC</button></div><div class="search-meta" id="searchMeta">从经典电影里，找到下一场故事</div><div id="searchResults" class="search-results"></div></dialog>
+  <dialog id="tuneDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="tuneDialog" aria-label="关闭推荐设置"><span data-icon="close"></span></button><p class="eyebrow">TUNE YOUR TASTE</p><h2>让片单更合拍。</h2><p class="dialog-intro">选择推荐方式，感受同一份口味的不同排列。</p><form id="tuneForm"><label class="field-label" for="modeInput">推荐方式</label><select id="modeInput"><option value="personal">个人热门校准</option><option value="taste">仅口味匹配</option><option value="penalty">统一热门惩罚</option></select><div id="betaField"><div class="range-heading"><label for="betaInput">热门偏好匹配力度</label><output id="betaValue">0.30</output></div><input id="betaInput" type="range" min="0" max="0.5" step="0.05" value="0.3"><div class="range-labels"><span>优先预测评分</span><span>更贴近历史热度分布</span></div></div><label class="field-label" for="genreInput">这次想看的类型</label><select id="genreInput"><option value="">不限类型</option></select><label class="field-label" for="recommendCount">片单长度</label><select id="recommendCount"><option value="6">6 部</option><option value="10">10 部</option><option value="20" selected>20 部</option></select><p class="fine-print" id="modeHelp">排序会变化，个人预测评分保持原来的计算方式。</p><button type="submit" class="primary full-width">更新我的片单 <span data-icon="arrowRight"></span></button></form></dialog>
+  <dialog id="profileDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="profileDialog" aria-label="关闭账号面板"><span data-icon="close"></span></button><p class="eyebrow">YOUR OWN POINT OF VIEW</p><h2 id="accountName">我的账号</h2><p class="dialog-intro" id="accountRole">独立观影档案</p><form id="profileForm"><label class="field-label" for="userInput">观影档案</label><select id="userInput"></select><p class="fine-print">“我的观影档案”属于当前账号，其他编号是 MovieLens 匿名演示用户。</p><button class="primary full-width" type="submit">进入这份片单 <span data-icon="arrowRight"></span></button></form><button class="text-link profile-import" data-open-import>导入我的豆瓣记录 ↗</button><div class="account-actions"><button id="manageAccounts" class="text-link" hidden>管理账号与旧档案</button><button id="logoutAccount" class="text-link">退出登录</button></div><button id="openTotp" class="text-link" type="button">两步验证</button><form id="totpForm" class="password-form" hidden><p class="fine-print" id="totpNote"></p><p class="totp-secret" id="totpSecretWrap" hidden>密钥：<code id="totpSecret"></code></p><a id="totpUri" class="text-link" href="#" hidden>在验证器里打开</a><label class="field-label" for="totpCode" id="totpCodeLabel" hidden>6 位验证码</label><input id="totpCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" hidden><label class="field-label" for="totpPassword" id="totpPasswordLabel" hidden>当前密码</label><input id="totpPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" hidden><button class="subtle-button" type="submit" id="totpSubmit">确认</button></form><div id="totpCodesWrap" hidden><p class="fine-print">恢复码只显示这一次，每个只能用一次。请抄到离线位置；验证器丢失时用它登录。</p><ul id="totpCodes" class="code-list"></ul><button id="regenRecovery" class="text-link" type="button">重新生成恢复码</button></div><button id="openPassword" class="text-link" type="button">修改密码</button><form id="passwordForm" class="password-form" hidden><label class="field-label" for="oldPassword">当前密码</label><input id="oldPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" required><label class="field-label" for="newPassword">新密码（12—128 个字符）</label><input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><button class="subtle-button" type="submit">更新密码并重新登录</button><p class="fine-print" id="passwordNote"></p></form></dialog>
+  <dialog id="accountsDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="accountsDialog" aria-label="关闭账号管理"><span data-icon="close"></span></button><p class="eyebrow">THE SHARED SCREENING ROOM</p><h2>账号管理</h2><p class="fine-print">管理账号状态。停用会立即注销该账号的所有登录。</p><div id="accountList"></div><p id="legacyInfo" class="dialog-intro"></p><button id="claimLegacy" class="primary">将旧档案认领到我的账号</button></dialog>
+  <dialog id="importDialog" class="import-dialog" aria-labelledby="importTitle">
+    <button class="dialog-close icon-button" data-close="importDialog" aria-label="关闭导入"><span data-icon="close"></span></button>
+    <p class="eyebrow">BRING YOUR FILM DIARY</p><h2 id="importTitle">把看过的故事，带到这里。</h2>
+    <p class="dialog-intro">导入自己的 CSV 或 JSON 观影记录。先确认影片与评分，再保存到当前账号。</p>
+    <form id="importForm">
+      <label class="import-file" for="diaryFile"><span data-icon="download"></span><strong>选择观影记录文件</strong><span>CSV / JSON · 最多 5 MB、10,000 条记录</span><input id="diaryFile" type="file" accept=".csv,.json,text/csv,application/json"></label>
+      <div class="import-options"><label>文件中的个人评分<select id="importScale"><option value="5">五星制（1—5）</option><option value="10">十分制（1—10，转为五星）</option></select></label><button class="primary" id="previewImport" type="submit">预览与匹配 <span data-icon="arrowRight"></span></button></div>
+      <p class="fine-print">“星级 / stars”和“Rating10”会按字段识别分制。空评分或 0 表示未评分；没有状态列时按“看过”导入。原文件不会保存。</p>
+      <details class="import-format"><summary>查看格式与模板，或粘贴文件内容</summary><p>支持中文与英文列名。至少包含“片名 / title”，建议提供年份、个人评分、状态、豆瓣 ID。JSON 支持记录数组、records / items / movies / data 对象，以及按 collect / wish / do 分组的记录。不同来源的导出格式可能需要整理。</p><div class="template-links"><a href="/examples/douban-template.csv" download>下载 CSV 示例</a><a href="/examples/douban-template.json" download>下载 JSON 示例</a></div><label for="diaryText">也可以粘贴 CSV 或 JSON 内容（粘贴内容优先）</label><textarea id="diaryText" rows="4" spellcheck="false" placeholder="片名,年份,个人评分,状态&#10;Toy Story,1995,5,看过"></textarea><p>示例中的评分为虚构演示数据。文件中的短评、账号资料与登录信息不会导入。</p></details>
+    </form>
+    <p id="importError" class="import-error" role="alert" hidden></p>
+    <div id="importPreview" hidden></div>
+  </dialog>
+  <dialog id="aboutDialog" class="small-dialog"><button class="dialog-close icon-button" data-close="aboutDialog" aria-label="关闭说明"><span data-icon="close"></span></button><p class="eyebrow">ABOUT THE DATA</p><h2>电影之外，保持诚实。</h2><div class="about-copy"><p>推荐来自 MovieLens 100K 的历史评分。个人预测使用五星制，表示模型对评分的估计，不是电影的客观质量或观看概率。</p><p>首页使用独立训练的演示模型。实验室中的测试成绩属于保留测试集的实验模型，两个范围分别记录。</p><p>部分电影提供中文别名与公开海报，原始片名可在详情中查看。海报来自 Wikipedia / Wikimedia，详情页提供对应来源链接；图像权利归各自权利人。未缓存海报的影片显示文字封面。</p><p>界面参考 Folia 的氛围、排版与内容层次，使用独立编写的页面实现。</p></div><a class="text-link" href="https://grouplens.org/datasets/movielens/100k/" target="_blank" rel="noreferrer">MovieLens 数据说明 ↗</a></dialog>
+  <dialog id="watchDialog" class="small-dialog" aria-label="电影观看入口"><button class="dialog-close icon-button" data-close="watchDialog" aria-label="关闭观看入口"><span data-icon="close"></span></button><div id="watchContent"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" popover="manual"></div>
+</body>
+</html>

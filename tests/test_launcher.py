@@ -34,7 +34,9 @@ def test_launcher_reuses_only_current_backend(tmp_path, monkeypatch):
     monkeypatch.setattr(start_demo,'STATE',state)
     monkeypatch.setattr(start_demo,'process_alive',lambda _:True)
     monkeypatch.setattr(start_demo,'healthy',lambda _:True)
-    data={'project':str(start_demo.ROOT),'pid':123,'port':8501}
+    monkeypatch.setattr(start_demo,'port_open',lambda _:True)
+    data={'project':str(start_demo.ROOT),'pid':123,'port':8501,
+          'agent_pid':456,'agent_port':8511}
     state.write_text(json.dumps(data))
     assert start_demo.existing_server() is None
     data['source_version']=start_demo.source_version()

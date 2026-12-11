@@ -37,6 +37,7 @@ from .store import Store
 from .watch import load_sources, watch_options
 from .security import LocalHTTPServer, RequestBudget, strict_json, lan_addresses
 from .auth import Accounts, ScopedStore, AuthError, COOKIE, SESSION_SECONDS
+from .agent_proxy import proxy_agent
 
 WEB = ROOT / "web"
 GENRES = {"unknown": "未知", "Action": "动作", "Adventure": "冒险", "Animation": "动画", "Children's": "儿童",
@@ -451,6 +452,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
+        if proxy_agent(self):
+            return
         if not self.local_host():
             return self.payload(403, {"error": "请通过本机地址访问"})
         parsed = urlsplit(self.path)
@@ -476,6 +479,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
                     app.reload()
                     if path == "/api/bootstrap":
                         result = app.bootstrap()
+                        if getattr(self.server, "agent_port", None):
+                            result["features"].append("agent")
                     elif path == "/api/recommendations":
                         result = app.recommendations(params)
                     elif path == "/api/movie":
@@ -524,6 +529,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
             self.payload(500, {"error": "读取数据失败，请查看演示日志后重试"})
 
     def do_POST(self):
+        if proxy_agent(self):
+            return
         if not self.local_host():
             return self.payload(403, {"error": "请通过本机地址访问"})
         if not self.same_origin():
@@ -710,6 +717,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
         context = self.server.cinema.for_account(actor["account_id"])
         context.reload()
         result = context.bootstrap()
+        if getattr(self.server, "agent_port", None):
+            result["features"].append("agent")
         if actor["role"] != "admin":
             result["users"] = result["users"][:1]
             result["training"] = {"state":"idle"}
@@ -782,6 +791,8 @@ def main():
         help="运行在反向代理之后：信任 X-Forwarded-For/Proto/Host，只监听本机回环")
     parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
         help="反代对外使用的主机名或 IP，可重复")
+    parser.add_argument("--agent-port", type=int, default=0,
+        help="影灯回环服务端口；0 表示不启用 /agent/ 转发")
     parser.add_argument("--cert", help="HTTPS PEM certificate")
     parser.add_argument("--key", help="HTTPS private key")
     args = parser.parse_args()
@@ -792,6 +803,10 @@ def main():
     server = LocalHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), CinemaHandler)
     server.cinema = app
     server.auth = Accounts(app.store)
+    server.agent_port = args.agent_port or None
+    server.agent_gateway_token = os.environ.get("MOVIE_AGENT_GATEWAY_TOKEN", "")
+    if server.agent_port and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", server.agent_gateway_token):
+        raise ValueError("启用 /agent/ 时需要有效的 MOVIE_AGENT_GATEWAY_TOKEN")
     server.allowed_hosts = {"127.0.0.1","localhost"}
     server.behind_proxy = bool(args.proxy)
     if args.lan: server.allowed_hosts.update(lan_addresses())

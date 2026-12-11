@@ -1,0 +1,7 @@
+# Core model and local tests
+numpy>=2.2,<3
+pytest>=8,<10
+
+# Required when the original catalogue uses PostgreSQL
+SQLAlchemy>=2.0,<3
+psycopg[binary]>=3.2,<4

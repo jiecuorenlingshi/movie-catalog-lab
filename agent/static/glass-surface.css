@@ -1,0 +1,74 @@
+/*
+ * Liquid Glass Components v2.1.0 by Jaume Cortés Monzón (MIT).
+ * Adapted from skills/liquid-glass/snippets/glass-surface.css at
+ * https://github.com/jcm-developer/liquid-glass-components/tree/344ff65d2302b4282f1981aadd78e494a59bee92
+ * License: ../LIQUID-GLASS-LICENSE.txt. Theme values are in chat.css.
+ */
+
+.glass-surface {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--glass-radius-lg);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur-fallback)) saturate(var(--glass-saturation));
+  backdrop-filter: var(--glass-lens, blur(var(--glass-blur-fallback)) saturate(var(--glass-saturation)));
+  box-shadow: var(--glass-shadow-rim), var(--glass-shadow);
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  color: var(--glass-text-primary);
+  text-shadow: var(--glass-text-shadow);
+}
+
+.glass-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.glass-sheen { position: relative; isolation: isolate; }
+.glass-sheen::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(170px 100px at var(--glass-mx, 50%) var(--glass-my, 50%),
+    rgb(247 247 213 / .28), transparent 100%);
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+}
+@media (hover: hover) {
+  .glass-sheen:hover::after { opacity: .82; }
+}
+.glass-sheen:active::after { opacity: 1; }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass-surface {
+    background: var(--glass-solid-bg);
+    color: var(--glass-solid-text);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    outline-color: var(--glass-solid-border);
+    text-shadow: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-surface {
+    outline: 2px solid currentColor;
+    box-shadow: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .glass-surface {
+    background: Canvas;
+    color: CanvasText;
+    outline-color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce),
+       (prefers-contrast: more), (forced-colors: active) {
+  .glass-sheen::after { display: none; }
+}

@@ -1,5 +1,17 @@
 # 影灯 · MovieLens 电影助手
 
+## 当前交付状态
+
+本分支已经完成并验证以下核心功能：
+
+- 读取 MovieLens 100K 电影、评分数据和 ItemKNN 发布模型，支持评分历史、条件推荐、相似电影和推荐依据查询。
+- 支持多轮对话中的条件继承、序号引用、歧义选择和无结果处理。
+- 网页版通过原站 `/agent/` 入口接入登录会话，并根据当前网站账号自己的评分、喜欢和已看记录生成个性化推荐。
+- DeepSeek 兼容接口已经完成真实 API 连通和多轮对话测试；API Key 只由服务端环境变量或 `agent/.env` 读取，不应提交到 Git。
+- 自动化测试已覆盖智能体对话、数据库工具、模型接口、网页会话和网站账号隔离。
+
+仓库还保留 Terra、Agnes 和 Qwen/Ollama 的配置入口及模拟接口测试，但本次交付**没有对这些模型进行真实 API 或 GPU 实机验收**。它们属于可选扩展，不能视为本次已经验证的成果。本次交付也不包含公网部署；合并后由部署人员配置服务端 API 和运行环境。
+
 ## 网页版快速开始
 
 浏览器打开 HTML 页面，CSS 控制样式，JavaScript 把消息发到同一个地址上的 API。原站的 `engine.web` 提供首页、静态资源和 `/api/`，页面通过 `/api/bootstrap` 和 `/api/auth/…` 建立和使用站点登录会话。通过原站 `/agent/` 入口访问时，认证网关会把当前账号标识安全传给影灯；推荐、评分历史和解释会读取该账号自己的评分、已看记录与喜欢。直接单独启动 `agent.web` 时仍可使用 `--user-id` 选择 MovieLens 演示用户，默认是 **MovieLens 演示用户 #1**。
@@ -9,27 +21,27 @@
 从工程根目录运行。已有配置时保留现有 `agent/.env`。
 
 ```powershell
-conda activate pyclass
+py -3.12 -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+& ".\.venv\Scripts\Activate.ps1"
 python -m pip install -r agent/requirements.txt
 if (-not (Test-Path agent/.env)) { Copy-Item agent/.env.example agent/.env }
 ```
 
 在服务端填写 `agent/.env`，配置更新后重启网页服务。
 
-| 网页显示名 | 服务端配置 |
-| --- | --- |
-| gpt6.1terra | 沿用终端云端配置 `AGENT_CLOUD_API_BASE`、`AGENT_CLOUD_API_KEY` 和 `AGENT_CLOUD_MODEL`，填写 Terra 对应的 HTTPS 接口和供应商模型 ID。 |
-| deepseek flash | 填写 `AGENT_DEEPSEEK_API_BASE`、`AGENT_DEEPSEEK_API_KEY` 和 `AGENT_DEEPSEEK_MODEL`。使用服务商提供的兼容 Chat Completions 的 HTTPS 接口和实际 Flash 模型 ID。 |
-| agnes3.0flash | 填写 `AGENT_AGNES_API_BASE`、`AGENT_AGNES_API_KEY` 和 `AGENT_AGNES_MODEL`。默认 API 根地址为 `https://apihub.agnes-ai.com/v1`，已验证可用的模型 ID 为 `agnes-3.0-flash`。 |
-| Qwen3.5 4B、9B | 两个选项共用 `AGENT_QWEN_API_BASE` 和 `AGENT_QWEN_API_KEY`，服务端分别使用 `qwen3.5:4b` 和 `qwen3.5:9b`。GPU 电脑启动步骤见 [远程本地模型启动指南](远程本地模型启动指南.md)。 |
+| 网页显示名 | 服务端配置 | 本次交付的验证状态 |
+| --- | --- | --- |
+| deepseek flash | 填写 `AGENT_DEEPSEEK_API_BASE`、`AGENT_DEEPSEEK_API_KEY` 和 `AGENT_DEEPSEEK_MODEL`，使用兼容 Chat Completions 的 HTTPS 接口。 | 已完成真实 API 连通和多轮对话测试。 |
+| gpt6.1terra | 使用 `AGENT_CLOUD_API_BASE`、`AGENT_CLOUD_API_KEY` 和 `AGENT_CLOUD_MODEL`，填写供应商提供的实际接口和模型 ID。 | 仅保留配置入口和模拟测试，未由本次交付进行真实接口验收。 |
+| agnes3.0flash | 使用 `AGENT_AGNES_API_BASE`、`AGENT_AGNES_API_KEY` 和 `AGENT_AGNES_MODEL`。 | 仅保留配置入口和模拟测试，未由本次交付进行真实接口验收。 |
+| Qwen3.5 4B、9B | 使用 `AGENT_QWEN_API_BASE` 和 `AGENT_QWEN_API_KEY`；代码预设模型名为 `qwen3.5:4b` 和 `qwen3.5:9b`。 | 已有菜单、适配器和模拟测试；未下载模型，未启动真实 Ollama 服务，也未进行 GPU 实测。 |
 
-从页头菜单选择模型。Qwen3.5 先选系列，再选 4B 或 9B。下一条消息或候选选择会使用所选模型，并沿用本会话的条件、片单和近期对话。刷新恢复最近一次成功回复所用的模型。缺少配置的选项会显示为灰色。浏览器使用固定的选项 ID，模型接口地址、密钥及供应商模型 ID 由服务端读取。
+从页头菜单选择已经配置的模型。Qwen3.5 的菜单可继续选择 4B 或 9B，但只有部署人员提供并验证真实服务后才可使用。下一条消息或候选选择会使用所选模型，并沿用本会话的条件、片单和近期对话。刷新恢复最近一次成功回复所用的模型。缺少配置的选项会显示为灰色。浏览器使用固定的选项 ID，模型接口地址、密钥及供应商模型 ID 只由服务端读取。
 
-输入框上方的玻璃滑块默认选中 Fast，点击档位、拖动或用方向键都能切换。DeepSeek 官方 Flash 接口的 Fast 关闭思考，Medium 和 High 分别发送供应商的 `high` 和 `max`。Qwen3.5 的 Fast 关闭思考，每次调用的生成上限为 2048 token。Terra 和 Agnes使用当前接口自己的默认行为，页面会说明为何没有档位。
+输入框上方的玻璃滑块默认选中 Fast，点击档位、拖动或用方向键都能切换。不同供应商是否接受思考强度参数取决于实际接口；部署时必须按供应商文档核对。Qwen 相关参数目前只经过代码和模拟接口测试，不能据此认定真实模型的速度、显存占用或稳定性。
 
-发送后可点同一位置的「中断」，服务端关闭本轮模型连接，放弃本轮对话变更。网页以 local 启动时默认选择 Qwen3.5 9B（推荐）。Qwen Fast 的「处理过程」按顺序显示本轮实际执行的步骤，深度思考的 Thinking 面板可查看接口返回的思考文本。点三点动画下方的 **Thinking** 展开，再点一次可收起。接口返回的思考文本随生成显示。Qwen 遇到明确的评分和推荐请求时先查工具。使用深度思考时，如果正文尚未开始，影灯在收到约 900 个思考字符或已等待约 15 秒并收到思考事件时关闭这次流，请同一模型用 Fast 完成回答。流读取超时会结束该次调用，避免输出途中再次启动同一轮生成。思考面板会标明切换，正文和片单沿用会话记录。用 `--debug` 启动可查看每次模型调用、首段思考、首段正文的到达时间，以及超过 5 秒的相邻流事件间隔。网站侧测到的间隔包含生成和网络传输时间；要定位 GPU 侧停顿，可在 GPU 电脑用同一提示和参数直连 Ollama，与网站侧时间对照。
-
-[llama.cpp 的服务端文档](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)提供 `--reasoning-budget N`，可在推理引擎内给思考分配 token 预算。当前影灯使用 Ollama 兼容接口，采用上面的应用层预算与 Fast 接续。
+发送后可点同一位置的「中断」，服务端关闭本轮模型连接并放弃本轮尚未提交的对话变更。网页只展示安全的处理阶段提示，不展示或保存供应商返回的原始隐藏思考文本。`--debug` 只用于服务端排错，并且不得记录或分享 API Key、Authorization 请求头等凭据。
 
 ```powershell
 python -X utf8 -B -m agent.cli --check-data --user-id 1
@@ -59,10 +71,12 @@ python -X utf8 -B -m agent.web --provider cloud --user-id 1
 
 ## 1. 安装依赖
 
-从项目根目录（`agent/` 的上一级）运行下列命令。可以使用现有 `pyclass` 环境，或者切换到你准备好的 Python 环境。
+从项目根目录（`agent/` 的上一级）运行下列命令。以下示例使用本项目实际验证过的 Python 3.12 虚拟环境。
 
 ```powershell
-conda activate pyclass
+py -3.12 -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+& ".\.venv\Scripts\Activate.ps1"
 python -m pip install -r agent/requirements.txt
 python -B -m agent.cli --help
 ```
@@ -142,11 +156,11 @@ python -B -m agent.scripts.acceptance --provider cloud --user-id 1
 python -B -m agent.scripts.acceptance --provider local --user-id 1
 ```
 
-第一条命令验证只读 SQLite 查询、加载 ItemKNN 产物、条件继承和删除、歧义选择、序号追问、无结果及 API 响应解析。`acceptance` 在配置好实际后端后运行同一组多轮问题，并检查动作、条件、引用和空结果，适合开发期间复测。默认用户为 `1`，换用户时需确保其数据能返回至少两部符合条件的喜剧，否则后续的“第二部”用例无法通过。
+第一条命令是本次交付实际执行的自动化测试，最终通过 67 项，覆盖只读 SQLite 查询、ItemKNN 产物加载、网站账号个性化与隔离、条件继承和删除、歧义选择、序号追问、无结果及 API 响应解析。后两条 `acceptance` 命令是可选的真实后端复测入口；只有实际运行并保存结果后，才能声明对应云端或本地模型通过验收。默认用户为 `1`，换用户时需确保其数据能返回至少两部符合条件的喜剧，否则后续的“第二部”用例无法通过。
 
-## 4. RTX 4060 Laptop 8GB 模型对照
+## 4. 未执行的可选本地模型基准
 
-切换 `AGENT_LOCAL_MODEL` 并启动相应的模型服务后，对每个候选以相同设置运行。参数里的数字是**额外填充字符数**。报告也会保留服务返回的实际输入 token 数（若可用），方便判断服务是否限制了输入。
+本次交付没有进行 Qwen/Ollama 的真实 GPU 测试，也没有产生可用于选型的本地模型实机结果。后续如需验证，可在启动相应模型服务后，对每个候选以相同设置运行以下命令。参数里的数字是**额外填充字符数**。报告也会保留服务返回的实际输入 token 数（若可用），方便判断服务是否限制了输入。
 
 ```powershell
 python -B -m agent.scripts.benchmark_local --provider local --repeats 3 --context-chars 0 4000 8000 16000 --setup-note '记录量化、模型上下文配置和 offload 情况'

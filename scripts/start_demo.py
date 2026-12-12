@@ -23,6 +23,12 @@ LOG = ROOT / "artifacts" / "demo_server.log"
 AGENT_LOG = ROOT / "artifacts" / "agent_server.log"
 
 
+def configured_manifest():
+    value = os.environ.get("AGENT_MANIFEST", "").strip()
+    path = Path(value).expanduser() if value else ROOT / "artifacts" / "latest.json"
+    return path if path.is_absolute() else ROOT / path
+
+
 def source_version():
     """A running Python process keeps its old imports and static files."""
     digest = hashlib.sha256()
@@ -164,8 +170,9 @@ def main():
     parser.add_argument("--lan", action="store_true", help="运行原网站的可信局域网多人版")
     args = parser.parse_args()
 
-    if not (ROOT / "artifacts" / "latest.json").exists():
-        print("尚未找到训练结果，请先双击“训练与实验.cmd”。", flush=True)
+    manifest = configured_manifest()
+    if not manifest.exists():
+        print(f"尚未找到训练结果：{manifest}。请配置 AGENT_MANIFEST 或先运行训练。", flush=True)
         return 1
 
     already = None if args.check else existing_server(False)

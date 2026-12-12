@@ -614,6 +614,8 @@ def main(argv=None):
                 )
             except ValueError:
                 print(f"{MODEL_LABELS[model]} 的服务端配置未完成或无效。", file=sys.stderr)
+        if default_model not in providers and providers:
+            default_model = next(iter(providers))
         catalogue = ReadOnlyCatalogue(settings.database_url, settings.manifest_path)
         catalogue.validate_user(args.user_id)
         with ChatServer(args.port, config, providers, catalogue, args.user_id,

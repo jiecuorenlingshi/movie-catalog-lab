@@ -29,6 +29,12 @@ def test_pid_check_is_read_only_and_identifies_current_process():
     assert not start_demo.process_alive(2147483647)
 
 
+def test_launcher_honors_external_agent_manifest(tmp_path, monkeypatch):
+    manifest = tmp_path / "runtime" / "artifacts" / "latest.json"
+    monkeypatch.setenv("AGENT_MANIFEST", str(manifest))
+    assert start_demo.configured_manifest() == manifest
+
+
 def test_launcher_reuses_only_current_backend(tmp_path, monkeypatch):
     state=tmp_path/'server.json'
     monkeypatch.setattr(start_demo,'STATE',state)

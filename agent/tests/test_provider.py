@@ -26,6 +26,15 @@ def provider_for(body):
     return provider
 
 
+def test_endpoint_specific_missing_settings_name_the_correct_environment_variables(monkeypatch):
+    for name in ("AGENT_QWEN_CLOUD_API_BASE", "AGENT_QWEN_CLOUD_API_KEY", "AGENT_QWEN_CLOUD_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings.from_env("cloud", endpoint="QWEN_CLOUD")
+
+    with pytest.raises(ValueError, match="AGENT_QWEN_CLOUD_API_BASE"):
+        settings.validate_provider()
+
+
 def test_chat_completions_request_and_usage():
     provider = provider_for(b'{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":3}}')
     result = provider.complete([{"role": "user", "content": "hello"}])

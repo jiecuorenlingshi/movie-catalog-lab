@@ -37,6 +37,7 @@ class Settings:
     database_url: str = field(default="", repr=False)
     manifest_path: Path = PROJECT_ROOT / "artifacts" / "latest.json"
     request_timeout: float = 90.0
+    env_prefix: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls, provider: str | None = None, *, endpoint: str | None = None) -> Settings:
@@ -54,13 +55,15 @@ class Settings:
         prefix = f"AGENT_{endpoint or selected.upper()}"
         manifest = get("AGENT_MANIFEST") or "artifacts/latest.json"
         return cls(selected, get(f"{prefix}_API_BASE").rstrip("/"), get(f"{prefix}_API_KEY"),
-                   get(f"{prefix}_MODEL"), get("CATALOG_DATABASE_URL"), PROJECT_ROOT / manifest, timeout)
+                   get(f"{prefix}_MODEL"), get("CATALOG_DATABASE_URL"), PROJECT_ROOT / manifest,
+                   timeout, prefix)
 
     def validate_provider(self) -> None:
         values = {"API_BASE": self.api_base, "MODEL": self.model}
         if self.provider == "cloud":
             values["API_KEY"] = self.api_key
-        missing = [f"AGENT_{self.provider.upper()}_{key}" for key, value in values.items() if not value]
+        prefix = self.env_prefix or f"AGENT_{self.provider.upper()}"
+        missing = [f"{prefix}_{key}" for key, value in values.items() if not value]
         if missing:
             raise ValueError("模型尚未配置，缺少 " + ", ".join(missing))
         url = urlsplit(self.api_base)

@@ -35,11 +35,13 @@ class Model:
 
 
 @contextmanager
-def service(*, origin="http://localhost:8511", gateway="", deepseek=None, agnes=None):
+def service(*, origin="http://localhost:8511", gateway="", deepseek=None, qwen_cloud=None, agnes=None):
     model = Model()
     providers = {"terra": model}
     if deepseek is not None:
         providers["deepseek"] = deepseek
+    if qwen_cloud is not None:
+        providers["qwen_cloud"] = qwen_cloud
     if agnes is not None:
         providers["agnes"] = agnes
     def history(profile, **filters):
@@ -128,13 +130,15 @@ def test_reply_style_is_validated_and_forwarded():
 def test_switch_model_preserves_context_and_rejects_unconfigured_ids():
     deepseek = Model()
     deepseek.thinking_modes = ("fast", "medium", "high")
+    qwen_cloud = Model()
     agnes = Model()
-    with service(deepseek=deepseek, agnes=agnes) as (port, terra):
+    with service(deepseek=deepseek, qwen_cloud=qwen_cloud, agnes=agnes) as (port, terra):
         start = request(port, "/agent/api/session")
         models = start[1]["models"]
         assert [{key: entry[key] for key in ("id", "label", "available")} for entry in models] == [
             {"id": "terra", "label": "gpt6.1terra", "available": True},
             {"id": "deepseek", "label": "deepseek flash", "available": True},
+            {"id": "qwen_cloud", "label": "千问（云端）", "available": True},
             {"id": "agnes", "label": "agnes3.0flash", "available": True},
             {"id": "qwen_4b", "label": "Qwen3.5 4B", "available": False},
             {"id": "qwen_9b", "label": "Qwen3.5 9B（推荐）", "available": False},
@@ -164,6 +168,11 @@ def test_switch_model_preserves_context_and_rejects_unconfigured_ids():
         assert len(agnes_turn[1]["turns"]) == 3 and agnes.calls == 1
         assert "我的第一条消息" in agnes.messages[1]["content"]
         assert request(port, "/agent/api/session")[1]["model"] == "terra"
+        qwen_turn = request(port, path, cookie=cookie,
+                            payload=chat("切到千问继续", 3) | {"model": "qwen_cloud"})
+        assert qwen_turn[0] == 200 and qwen_turn[1]["model"] == "qwen_cloud"
+        assert len(qwen_turn[1]["turns"]) == 4 and qwen_cloud.calls == 1
+        assert "我的第一条消息" in qwen_cloud.messages[1]["content"]
 
 
 def test_model_failure_reset_and_origin():

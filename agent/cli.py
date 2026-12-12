@@ -15,6 +15,11 @@ HELP = """/help 查看示例，/reset 清空上下文，/pick 2 选择片名候�
 def build_parser():
     parser = argparse.ArgumentParser(description="MovieLens 100K 终端电影推荐智能体")
     parser.add_argument("--provider", choices=PROVIDERS, help="覆盖 AGENT_PROVIDER")
+    parser.add_argument(
+        "--endpoint",
+        choices=("DEEPSEEK", "AGNES", "QWEN_CLOUD"),
+        help="检查或运行独立的云端模型配置，例如 QWEN_CLOUD",
+    )
     parser.add_argument("--user-id", type=int, help="本会话固定使用的 MovieLens 用户 ID")
     parser.add_argument("--debug", action="store_true", help="打印动作、参数字段名、耗时和结果数量")
     mode = parser.add_mutually_exclusive_group()
@@ -27,14 +32,14 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        settings = Settings.from_env(args.provider)
+        settings = Settings.from_env(args.provider, endpoint=args.endpoint)
         if args.check_api:
-            provider = OpenAICompatibleProvider(settings)
+            provider = OpenAICompatibleProvider(settings, qwen_cloud=args.endpoint == "QWEN_CLOUD")
             completion = provider.complete([{"role": "user", "content": "请只回复 OK。"}])
             print(f"{settings.provider} 模型已返回文本，耗时 {completion.elapsed_seconds:.2f} 秒。")
             return 0
         if not args.check_data:
-            provider = OpenAICompatibleProvider(settings)
+            provider = OpenAICompatibleProvider(settings, qwen_cloud=args.endpoint == "QWEN_CLOUD")
         try:
             from agent.tools.catalog import ReadOnlyCatalogue
         except ModuleNotFoundError as exc:

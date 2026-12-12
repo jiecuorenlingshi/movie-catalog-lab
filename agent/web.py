@@ -46,6 +46,7 @@ MOVIE_FIELDS = (
 MODEL_LABELS = {
     "terra": "gpt6.1terra",
     "deepseek": "deepseek flash",
+    "qwen_cloud": "千问（云端）",
     "agnes": "agnes3.0flash",
     "qwen_4b": "Qwen3.5 4B",
     "qwen_9b": "Qwen3.5 9B（推荐）",
@@ -54,6 +55,7 @@ THINKING_MODE_LABELS = {"fast": "Fast", "medium": "Medium", "high": "High", "thi
 REPLY_STYLE_LABELS = {"objective": "客观", "playful": "风趣"}
 THINKING_UNAVAILABLE = {
     "terra": "当前 Terra 网关未确认支持可调的思考强度。",
+    "qwen_cloud": "当前千问云端配置未确认支持可调的思考强度。",
     "agnes": "当前 Agnes Flash 接口未确认支持可调的思考强度。",
 }
 
@@ -592,6 +594,7 @@ def main(argv=None):
         model_settings = {
             "terra": Settings.from_env("cloud"),
             "deepseek": Settings.from_env("cloud", endpoint="DEEPSEEK"),
+            "qwen_cloud": Settings.from_env("cloud", endpoint="QWEN_CLOUD"),
             "agnes": Settings.from_env("cloud", endpoint="AGNES"),
         }
         qwen_settings = Settings.from_env("local", endpoint="QWEN")
@@ -604,7 +607,11 @@ def main(argv=None):
             if not any((configured.api_base, configured.api_key, configured.model)):
                 continue
             try:
-                providers[model] = OpenAICompatibleProvider(configured, ollama_qwen=model.startswith("qwen_"))
+                providers[model] = OpenAICompatibleProvider(
+                    configured,
+                    ollama_qwen=model in {"qwen_4b", "qwen_9b"},
+                    qwen_cloud=model == "qwen_cloud",
+                )
             except ValueError:
                 print(f"{MODEL_LABELS[model]} 的服务端配置未完成或无效。", file=sys.stderr)
         catalogue = ReadOnlyCatalogue(settings.database_url, settings.manifest_path)

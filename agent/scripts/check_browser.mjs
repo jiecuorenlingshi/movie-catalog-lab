@@ -224,7 +224,7 @@ try {
   assert.equal(await mobile("innerWidth"), 375);
   assert.equal(await mobile("document.documentElement.scrollWidth"), 375);
   const models = await desktop('[...document.querySelectorAll(".model-option-name")].map(option => option.textContent)');
-  assert.deepEqual(models, ["gpt6.1terra", "deepseek flash", "agnes3.0flash", "Qwen3.5"]);
+  assert.deepEqual(models, ["gpt6.1terra", "deepseek flash", "千问（云端）", "agnes3.0flash", "Qwen3.5"]);
   if (fixtureMode) {
     assert.deepEqual(await desktop('[...document.querySelectorAll(".model-option")].map(option => option.getAttribute("aria-disabled"))'),
       ["true", "true", "true", "false"]);

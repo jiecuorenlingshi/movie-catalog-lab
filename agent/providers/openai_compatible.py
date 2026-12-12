@@ -35,13 +35,14 @@ class Completion:
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, settings, *, reasoning_effort=None, ollama_qwen=False):
+    def __init__(self, settings, *, reasoning_effort=None, ollama_qwen=False, qwen_cloud=False):
         settings.validate_provider()
         self.settings = settings
         self.reasoning_effort = reasoning_effort
         self.deepseek_flash = (urlsplit(settings.api_base).hostname == "api.deepseek.com"
                                and settings.model in {"deepseek-flash", "deepseek-v4-flash"})
         self.ollama_qwen = ollama_qwen
+        self.qwen_cloud = qwen_cloud
         self.thinking_modes = (("fast", "medium", "high") if self.deepseek_flash
                                else ("fast", "thinking") if ollama_qwen else ())
         self.opener = urllib.request.build_opener(NoRedirect(), TurnHTTPHandler(), TurnHTTPSHandler())
@@ -74,6 +75,12 @@ class OpenAICompatibleProvider:
             if effort:
                 body["reasoning_effort"] = effort
                 body["max_tokens"] += 16384 if effort == "max" else 8192
+        elif self.qwen_cloud:
+            # Alibaba Cloud Model Studio accepts this extension as a top-level
+            # field for direct HTTP Chat Completions requests. The agent uses
+            # deterministic tool queries, so non-thinking mode is the safer
+            # default for latency, token cost, and predictable JSON output.
+            body["enable_thinking"] = False
         elif self.ollama_qwen:
             body["reasoning_effort"] = "high" if thinking_mode == "thinking" else "none"
             if thinking_mode == "thinking":

@@ -44,6 +44,17 @@ def test_optional_reasoning_effort_is_sent_to_configured_model():
     assert json.loads(provider.opener.request.data)["reasoning_effort"] == "none"
 
 
+def test_qwen_cloud_disables_thinking_for_predictable_agent_output():
+    settings = Settings("cloud", "https://example.invalid/compatible-mode/v1", "secret", "qwen-model")
+    provider = OpenAICompatibleProvider(settings, qwen_cloud=True)
+    provider.opener = TransportDouble(b'{"choices":[{"message":{"content":"ok"}}]}')
+
+    provider.complete([{"role": "user", "content": "hello"}])
+
+    body = json.loads(provider.opener.request.data)
+    assert body["enable_thinking"] is False
+
+
 @pytest.mark.parametrize(("mode", "effort", "limit"), [
     (None, "none", 2048), ("fast", "none", 2048), ("thinking", "high", 1536),
 ])

@@ -565,7 +565,9 @@ get("form").addEventListener("submit", (event) => {
   if (message) send({ op: "chat", message });
 });
 input.addEventListener("input", showControls);
-const isQwen = (id) => id.startsWith("qwen_");
+// Only the two local Ollama variants belong in the parameter-size submenu.
+// The cloud Qwen API is an independent top-level model option.
+const isQwen = (id) => id === "qwen_4b" || id === "qwen_9b";
 
 get("send").addEventListener("click", async (event) => {
   const turn = activeTurn;

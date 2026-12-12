@@ -13,6 +13,7 @@ from agent.web import ChatServer, WebConfig
 class Model:
     def __init__(self):
         self.calls = 0
+        self.profiles = []
         self.entered = Event()
         self.release = Event()
         self.messages = None
@@ -41,9 +42,16 @@ def service(*, origin="http://localhost:8511", gateway="", deepseek=None, agnes=
         providers["deepseek"] = deepseek
     if agnes is not None:
         providers["agnes"] = agnes
-    db = SimpleNamespace(history=lambda user, **filters: [
-        {"title": "Test Movie", "id": 5, "rating": 4, "private": "PRIVATE"},
-    ])
+    def history(profile, **filters):
+        model.profiles.append(profile)
+        return [{"title": "Test Movie", "id": 5, "rating": 4, "private": "PRIVATE"}]
+    db = SimpleNamespace(
+        history=history,
+        validate_profile=lambda profile: None,
+        profile_identity=lambda profile: {
+            "label": (f"MovieLens 演示用户 #{profile}" if type(profile) is int else f"网站账号 {profile}")
+        },
+    )
     with ChatServer(0, WebConfig(origin, "/agent", gateway), providers, db, 1) as server:
         worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True)
         worker.start()
@@ -89,6 +97,7 @@ def test_prefix_static_session_and_retry():
         start = request(port, "/agent/api/session")
         assert start[1]["turns"] == []
         assert start[1]["revision"] == 0 and start[1]["user_id"] == 1
+        assert start[1]["identity"] == "MovieLens 演示用户 #1"
         assert start[1]["model"] == "terra"
         cookie = cookie_from(start[2])
         assert "Path=/agent/; HttpOnly; SameSite=Strict" in start[2]["Set-Cookie"]
@@ -191,7 +200,7 @@ def test_busy_session_and_independent_session():
 def test_gateway_protects_assets_and_binds_session_to_actor():
     origin = "https://movie.example.org"
     token = "test_gateway_1234567890_abcdefghijkl"
-    with service(origin=origin, gateway=token) as (port, _):
+    with service(origin=origin, gateway=token) as (port, model):
         def get(path, actor=None, cookie=""):
             headers = {"X-Agent-Gateway": token, "X-Agent-Actor": actor} if actor else None
             return request(port, path, cookie=cookie, origin=origin, extra=headers)
@@ -201,6 +210,12 @@ def test_gateway_protects_assets_and_binds_session_to_actor():
         _, _, headers = get("/agent/api/session", "member_a")
         assert headers["Set-Cookie"].endswith("; Secure")
         cookie = cookie_from(headers)
+        snapshot = get("/agent/api/session", "member_a", cookie)[1]
+        assert snapshot["identity"] == "网站账号 member_a" and snapshot["user_id"] is None
+        turn = request(port, "/agent/api/turn", cookie=cookie, payload=chat("查评分"),
+                       origin=origin,
+                       extra={"X-Agent-Gateway": token, "X-Agent-Actor": "member_a"})
+        assert turn[0] == 200 and model.profiles[-1] == "member_a"
         assert "Set-Cookie" in get("/agent/api/session", "member_b", cookie)[2]
         assert "Set-Cookie" not in get("/agent/api/session", "member_a", cookie)[2]
 

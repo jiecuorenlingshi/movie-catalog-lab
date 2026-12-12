@@ -1,10 +1,10 @@
-﻿"""Session state for a single explicitly selected MovieLens user."""
+"""Session state for one MovieLens demo profile or authenticated site account."""
 from dataclasses import dataclass, field
 
 
 @dataclass
 class SessionState:
-    user_id: int
+    user_id: int | str
     action: str | None = None
     filters: dict = field(default_factory=dict)
     last_items: list[dict] = field(default_factory=list)

@@ -165,6 +165,7 @@ class BrowserSession:
     agent: ConversationAgent
     actor: str
     model: str
+    identity: str
     touched: float = field(default_factory=monotonic)
     lock: Lock = field(default_factory=Lock)
     revision: int = 0
@@ -186,7 +187,9 @@ class BrowserSession:
             return key in self.cancelled_ids
 
     def snapshot(self):
-        return {"user_id": self.agent.state.user_id, "revision": self.revision,
+        profile = self.agent.state.user_id
+        return {"user_id": profile if type(profile) is int else None,
+                "identity": self.identity, "revision": self.revision,
                 "model": self.model, "turns": self.history.copy()}
 
     def update(self, payload, providers, *, preview=None, on_thinking=None, progress=None):
@@ -305,9 +308,17 @@ class ChatServer(ThreadingHTTPServer):
                 if len(self.sessions) >= MAX_SESSIONS:
                     raise RequestError(503, "capacity", "当前会话已满，请稍后重试。")
                 token = secrets.token_urlsafe(32)
-                agent = ConversationAgent(self.providers.get(self.default_model), self.catalogue, self.user_id,
+                profile = actor or self.user_id
+                if hasattr(self.catalogue, "validate_profile"):
+                    self.catalogue.validate_profile(profile)
+                if hasattr(self.catalogue, "profile_identity"):
+                    identity = self.catalogue.profile_identity(profile)["label"]
+                else:
+                    identity = (f"MovieLens 演示用户 #{profile}" if type(profile) is int
+                                else f"网站账号 {profile}")
+                agent = ConversationAgent(self.providers.get(self.default_model), self.catalogue, profile,
                                           trace=self.trace, name="影灯")
-                entry = BrowserSession(agent, actor, self.default_model)
+                entry = BrowserSession(agent, actor, self.default_model, identity)
                 self.sessions[token] = entry
                 new_token = token
             else:

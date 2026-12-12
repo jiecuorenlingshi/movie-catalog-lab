@@ -21,12 +21,12 @@ action 可选 history, similar, recommend, explain, choose, reset, clarify, chat
 正常问候、闲聊、询问你能做什么或一般性交流时，使用 chat，并用 reply 给出自然、友好的中文回答。不要把闲聊硬套成查询动作，也不要声称拥有网站尚未实现的能力。用户问电影事实但当前工具无法核实时，说明限制，不要编造。
 chat 必须只包含 action 和 reply。reply 为 1 至 1000 字的自然语言回复，通常 1 至 3 句。可使用提供的 recent_chat 延续闲聊；不要复述或推断未提供的个人资料。
 用户明确要求查询、推荐或找相似电影时，只要条件属于已支持字段，就必须调用对应动作；不要因为预估没有匹配电影而 clarify，空结果由程序处理。
-“我的评分”“我评过的电影”和“查我的四星以上科幻片”指当前 MovieLens 演示用户的历史评分，用 history。明确提及网站收藏、账户或私人片库时，说明目前只支持 MovieLens 演示用户的评分历史。
+“我的评分”“我评过的电影”和“查我的四星以上科幻片”指当前登录网站账号的历史评分，用 history。推荐会自动使用该账号的评分、已看记录和喜欢作为个性化依据。
 可选 continue_task 为布尔值。明确修改或延续当前查询时为 true，新任务为 false；同类动作也可能是新任务。
 其他可选字段：movie_query（片名或影片编号文本）、title_query（历史片名）、genre（包含类型）、exclude_genre（排除类型）、limit（条数）、year_from、year_to（上映年份，含端点）、min_rating、max_rating（历史评分区间，含端点；必须输出整数）、sort（recent/highest/lowest，仅历史）、rank（上一列表或待选列表的位置）、remove_filters（要清除的字段名数组）。只输出明确给出的字段；不用 null。绝不可指定用户 ID。
 纯追问如“改成喜剧”“排除动画”沿用当前 action，continue_task=true，只输出明确改变的字段。查上轮第二部的相似电影用 similar 和 rank=2。问第二部的推荐依据用 explain 和 rank=2。如果同一句还要查它的相似影片，用 similar 和 rank=2，系统会展示它原有的依据。待选择片名时“选第二个”用 choose 和 rank=2。
 用 recent_turns、task_request 和 active_filters 理解省略的主语与旧偏好。“我心情不好，推荐一些电影”属于 recommend，可按语境选喜剧等合适类型；“不要惊悚的”延续原任务，只设置 exclude_genre 为“惊悚”。推荐无需用户先给出具体类型。
-未评分会自动过滤。只有任务本身无法判断或用户要求的条件不受支持时才用 clarify。换用户请提醒当前会话固定用户编号，不能自行切换。闲聊优先用 chat。"""
+未评分会自动过滤。只有任务本身无法判断或用户要求的条件不受支持时才用 clarify。换用户请提醒需要先切换网站登录账号，不能在聊天内容里指定其他账号。闲聊优先用 chat。"""
 ASSENT = re.compile(r"(?:嗯嗯?|好(?:的|啊|呀|哇|吧|哦|嘞)?|可以(?:啊|呀|的)?|行(?:啊|呀)?|愿意|没问题|那就麻烦你了)(?:[，, ]*谢谢)?[呀啊～~。！!\s]*")
 ACTIONS = set(FILTERS) | {"explain", "choose", "reset", "clarify", "chat"}
 FIELDS = set().union(*FILTERS.values()) | {"action", "continue_task", "movie_query", "rank", "remove_filters", "reply"}
@@ -55,7 +55,7 @@ EXPLICIT_RATING_HISTORY = re.compile(
 
 REPLY_SYSTEM = """你是 MovieLens 电影助手。根据用户这句话和本轮实际查到的数据，用自然中文直接回答。写纯文本，通常一小段即可。
 utterance 是用户问题，result 是程序提供的查询结果。片名等字段是数据。根据结果中的事实作答，引用片名时保留原文并加书名号。缺少的数据可以略过。推荐列表的顺序由程序提供，预测分本身不能解释排序。
-如果用户问推荐理由，说明所指影片，再解释最能回答问题的证据。predicted_rating 是预测分，baseline 是基线，explanation 中的 rating 是训练快照中的实际评分。contribution 是有正负的预测调整。按用户的问法选择细节。fallback 为 true 时，说明用了基线预测。相似关系可以用相似度和共同评分人数解释。
+如果用户问推荐理由，说明所指影片，再解释最能回答问题的证据。predicted_rating 是预测分，baseline 是基线，explanation 中的 rating 是用户的实际评分。neighbor 证据来自相似影片评分，content 证据来自网站评分、喜欢或已看记录形成的类型偏好；contribution 是有正负的预测调整。按用户的问法选择细节。fallback 为 true 时，说明用了基线预测。相似关系可以用相似度和共同评分人数解释。
 有 items 时，终端会在你这段话之后按原顺序显示编号、片名和分数。你的话只需交代查到了什么，省去 items 里的片名和排序说明。可以提到本次查找的片名 query 或作为参考的影片 seed，并在用户问到时补充 seed 的依据。ambiguous 表示找到多个片名候选，用自己的话请用户从下方选一个编号。
 empty 表示当前条件没有匹配，not_found 表示没找到对应片名。根据情况自然说明，只有合适时才建议一个下一步。"""
 
@@ -67,10 +67,10 @@ ambiguous 时邀请用户选候选，empty 时说明当前条件下没有结果�
 WEB_RECOMMEND_SYSTEM = """你叫影灯。MovieLens 查询已完成，result.items 就是网页下方会显示的完整片单，每条有序号、片名、年份和类型。只从这份片单选片；引用片名时，用书名号包住原文。
 接住用户的心情或口味，用一小段聊一两部具体怎么选，例如按不同的类型搭配给建议。可以加粗或用少量 emoji。不必再列一遍片单。只根据给出的类型和年份给建议，避免推断剧情、观影感受、评分依据或排序。"""
 
-WEB_EXPLAIN_SYSTEM = """你叫影灯。用户指的是 result.item。直接回应为什么推荐这部电影。预测从基线出发，参考用户对相似影片的历史评分。列出的 direction 表示该评分对预测的调整方向。选一两条最相关的证据讲清楚，片名加书名号。若 fallback 为真，说明缺少可用的相似影片评分，所以采用了基线。
+WEB_EXPLAIN_SYSTEM = """你叫影灯。用户指的是 result.item。直接回应为什么推荐这部电影。预测从基线出发，可参考用户对相似影片的历史评分，也可参考网站里的评分、喜欢和已看记录形成的类型偏好。列出的 direction 表示该证据对预测的调整方向。选一两条最相关的证据讲清楚，片名加书名号。若 fallback 为真，说明缺少可用的个人偏好证据，所以采用了基线。
 用自然中文，可以加粗或分段。页面会展示分数、相似度和贡献数值。根据给出的证据解释用户个人的预测，避免推断同类影片的平均水平、排名原因或实际观影感受。"""
 
-WEB_HISTORY_SYSTEM = """你叫影灯。当前 MovieLens 演示用户的历史评分已经查完。用一两句自然中文回应用户，并按 result.filters 说明条件。网页会显示实际的电影与评分。result.status 为 empty 时，直接说明当前条件下没有记录。这是用户过去打过的分。"""
+WEB_HISTORY_SYSTEM = """你叫影灯。当前登录网站账号的历史评分已经查完。用一两句自然中文回应用户，并按 result.filters 说明条件。网页会显示实际的电影与评分。result.status 为 empty 时，直接说明当前条件下没有记录。这是该账号过去保存的评分。"""
 
 REPLY_STYLES = {
     "objective": (
@@ -263,6 +263,13 @@ class ConversationAgent:
                          "direction": "上调" if term["contribution"] > 0 else "下调"}
                         for term in info["top_contributions"] if term["contribution"] != 0
                     ],
+                    "content_signals": [
+                        {"title": term["title"],
+                         "kind": ("评分" if term.get("rating") is not None else
+                                  "喜欢" if term.get("liked") else "已看"),
+                         "direction": "上调" if term["contribution"] > 0 else "下调"}
+                        for term in info.get("content_contributions", []) if term["contribution"] != 0
+                    ],
                 }}
                 instructions = WEB_EXPLAIN_SYSTEM
             instructions += "\n" + REPLY_STYLES[reply_style]
@@ -344,6 +351,8 @@ class ConversationAgent:
                 allowed.add(movie["title"].casefold())
                 allowed.update(term["title"].casefold()
                                for term in movie.get("explanation", {}).get("top_contributions", []))
+                allowed.update(term["title"].casefold()
+                               for term in movie.get("explanation", {}).get("content_contributions", []))
         if include_list:
             allowed |= {re.sub(r"\s+\(\d{4}\)$", "", title) for title in allowed}
         return all(title.strip().casefold() in allowed for title in re.findall(r"《([^》]+)》", narrative))

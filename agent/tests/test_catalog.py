@@ -18,6 +18,11 @@ def catalogue_files(tmp_path):
             CREATE TABLE genres (genre_id INTEGER PRIMARY KEY, name TEXT);
             CREATE TABLE movie_genres (movie_id INTEGER, genre_id INTEGER);
             CREATE TABLE ratings (user_id INTEGER, movie_id INTEGER, rating INTEGER, timestamp INTEGER);
+            CREATE TABLE accounts (account_id TEXT PRIMARY KEY, username TEXT, active BOOLEAN);
+            CREATE TABLE account_records (account_id TEXT, movie_id INTEGER, title TEXT,
+                original_title TEXT, year INTEGER, genres TEXT, status TEXT, rating REAL,
+                marked_at TEXT, updated_at TEXT);
+            CREATE TABLE account_favorites (account_id TEXT, movie_id INTEGER, liked BOOLEAN, updated_at TEXT);
             CREATE TABLE model_runs (run_id TEXT PRIMARY KEY, stale BOOLEAN);
             CREATE TABLE movie_similarities (run_id TEXT, movie_id INTEGER, neighbor_id INTEGER,
                                              similarity REAL, common_users INTEGER);
@@ -27,6 +32,13 @@ def catalogue_files(tmp_path):
             INSERT INTO genres VALUES (1,'Comedy'),(2,'Animation');
             INSERT INTO movie_genres VALUES (1,1),(2,1),(3,1),(3,2),(4,1);
             INSERT INTO ratings VALUES (1,1,5,1),(1,4,4,2),(2,2,4,3),(2,3,5,4);
+            INSERT INTO accounts VALUES ('account-a','alice',1),('account-b','bob',1),
+                ('account-c','charlie',1),('disabled','off',0);
+            INSERT INTO account_records VALUES
+                ('account-a',1,'A Film (1994)','A Film (1994)',1994,'["Comedy"]','watched',5,'2026-01-01','2026-01-01'),
+                ('account-b',2,'A Film (1998)','A Film (1998)',1998,'["Comedy"]','watched',5,'2026-01-02','2026-01-02'),
+                ('account-c',1,'A Film (1994)','A Film (1994)',1994,'["Comedy"]','watched',1,'2026-01-02','2026-01-02');
+            INSERT INTO account_favorites VALUES ('account-a',4,1,'2026-01-03');
             INSERT INTO model_runs VALUES ('fixture',0);
             INSERT INTO movie_similarities VALUES ('fixture',1,3,0.82,4),('fixture',1,2,0.7,6);
         """)
@@ -82,5 +94,17 @@ def test_recommend_reuses_saved_itemknn_and_excludes_current_ratings(catalogue_f
         assert "baseline" in result[0]["explanation"]
         with pytest.raises(CatalogueError, match="没有足够的评分"):
             catalogue.recommend(4)
+        assert catalogue.profile_identity("account-a")["label"] == "网站账号 alice"
+        assert [(item["id"], item["rating"]) for item in catalogue.history("account-a")] == [(1, 5)]
+        alice = catalogue.recommend("account-a", genre="喜剧", exclude_genre="动画")
+        bob = catalogue.recommend("account-b", genre="喜剧", exclude_genre="动画")
+        charlie = catalogue.recommend("account-c", genre="喜剧", exclude_genre="动画")
+        assert [item["id"] for item in alice] == [2]
+        assert 4 not in [item["id"] for item in alice]  # A favorite is preference evidence and already seen.
+        assert [item["id"] for item in bob] != [item["id"] for item in alice]
+        assert alice[0]["predicted_rating"] > next(item["predicted_rating"] for item in charlie if item["id"] == 2)
+        assert alice[0]["explanation"]["top_contributions"]
+        with pytest.raises(ValueError, match="停用"):
+            catalogue.validate_profile("disabled")
     finally:
         catalogue.close()

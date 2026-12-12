@@ -136,6 +136,31 @@ class ReadOnlyCatalogue:
         if not self._rows("SELECT user_id FROM users WHERE user_id=:user_id", user_id=user_id):
             raise ValueError(f"数据库中没有 MovieLens 用户 {user_id}")
 
+    def validate_profile(self, profile):
+        """Validate a MovieLens demo id or an authenticated website account id."""
+        if type(profile) is int:
+            self.validate_user(profile)
+            return
+        if not isinstance(profile, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", profile):
+            raise ValueError("网站账号标识无效")
+        rows = self._rows(
+            "SELECT account_id FROM accounts WHERE account_id=:account_id AND active=TRUE",
+            account_id=profile,
+        )
+        if not rows:
+            raise ValueError("当前网站账号不存在或已停用")
+
+    def profile_identity(self, profile):
+        if type(profile) is int:
+            self.validate_user(profile)
+            return {"kind": "movielens", "label": f"MovieLens 演示用户 #{profile}"}
+        self.validate_profile(profile)
+        row = self._rows(
+            "SELECT username FROM accounts WHERE account_id=:account_id",
+            account_id=profile,
+        )[0]
+        return {"kind": "account", "label": f"网站账号 {row['username']}"}
+
     @staticmethod
     def _keys(movie, alias=""):
         title = movie["title"]
@@ -178,16 +203,94 @@ class ReadOnlyCatalogue:
     def _ratings(self, user_id):
         return self._rows("SELECT movie_id,rating,timestamp FROM ratings WHERE user_id=:user_id", user_id=user_id)
 
+    @staticmethod
+    def _decode_genres(value):
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            try:
+                decoded = json.loads(value)
+            except ValueError:
+                decoded = []
+            if isinstance(decoded, list):
+                return [item for item in decoded if isinstance(item, str)]
+        return []
+
+    def _account_records(self, account_id, *, favorites=True):
+        self.validate_profile(account_id)
+        rows = self._rows(
+            "SELECT movie_id,title,original_title,year,genres,status,rating,marked_at,updated_at "
+            "FROM account_records WHERE account_id=:account_id",
+            account_id=account_id,
+        )
+        records = []
+        by_movie = {}
+        for row in rows:
+            record = dict(row)
+            record["genres"] = self._decode_genres(record.get("genres"))
+            record["liked"] = False
+            records.append(record)
+            if record.get("movie_id"):
+                by_movie[record["movie_id"]] = record
+        if not favorites:
+            return records
+        liked = self._rows(
+            "SELECT movie_id,updated_at FROM account_favorites "
+            "WHERE account_id=:account_id AND liked=TRUE",
+            account_id=account_id,
+        )
+        for row in liked:
+            movie_id = row["movie_id"]
+            if movie_id not in self.movies:
+                continue
+            if movie_id in by_movie:
+                by_movie[movie_id]["liked"] = True
+                continue
+            movie = self.movies[movie_id]
+            records.append({
+                "movie_id": movie_id,
+                "title": movie["title"],
+                "original_title": movie["title"],
+                "year": movie["year"],
+                "genres": movie["genre_keys"],
+                "status": "watched",
+                "rating": None,
+                "marked_at": "",
+                "updated_at": row["updated_at"] or "",
+                "liked": True,
+            })
+        return records
+
+    def _account_taste(self, account_id, model):
+        try:
+            from engine.personal import PersonalTaste
+        except ImportError:
+            raise CatalogueError("网站账号个性化推荐依赖原工程的 PersonalTaste") from None
+        films = {
+            movie_id: {"id": movie_id, "english_title": movie["title"], "year": movie["year"]}
+            for movie_id, movie in self.movies.items()
+        }
+        genre_names = {
+            name: GENRE_DISPLAY.get(name.casefold(), name)
+            for name in self.genre_names.values()
+        }
+        genre_names.update({name: name for name in genre_names.values()})
+        displayed = {movie_id: movie["genres"] for movie_id, movie in self.movies.items()}
+        return PersonalTaste(model, self._account_records(account_id), films, genre_names, displayed)
+
     def history(self, user_id, *, title_query=None, genre=None, exclude_genre=None,
                 year_from=None, year_to=None, min_rating=1, max_rating=5, sort="recent", limit=20):
-        self.validate_user(user_id)
+        self.validate_profile(user_id)
         allowed = self._matching_movies(genre, exclude_genre, year_from, year_to)
         if title_query:
             key = title_key(title_query)
             allowed = {i for i in allowed if key and any(key in name for name in self._keys(self.movies[i], self.aliases.get(i, "")))}
-        items = [dict(self.movies[row["movie_id"]], rating=row["rating"], timestamp=row["timestamp"])
-                 for row in self._ratings(user_id) if row["movie_id"] in allowed and min_rating <= row["rating"] <= max_rating]
-        items.sort(key=lambda item: (-item["timestamp"], item["id"]))
+        rows = self._ratings(user_id) if type(user_id) is int else self._account_records(user_id, favorites=False)
+        items = [dict(self.movies[row["movie_id"]], rating=row["rating"],
+                      timestamp=row["timestamp"] if type(user_id) is int else row["marked_at"] or row["updated_at"] or "")
+                 for row in rows if row["movie_id"] in allowed and row["rating"] is not None
+                 and min_rating <= row["rating"] <= max_rating]
+        items.sort(key=lambda item: (item["timestamp"], -item["id"]), reverse=True)
         if sort != "recent":
             items.sort(key=lambda item: item["rating"], reverse=sort == "highest")
         return items[:limit]
@@ -239,29 +342,39 @@ class ReadOnlyCatalogue:
         except ImportError:
             raise CatalogueError("推荐需要 NumPy，请安装 agent/requirements.txt") from None
 
-        self.validate_user(user_id)
+        self.validate_profile(user_id)
         manifest, run_id, path = self._serving_run()
         model = self._load_model(run_id, path)
-        user_index = user_id - 1
-        if user_index >= model.ratings.shape[0] or not (model.ratings[user_index] > 0).any():
-            raise CatalogueError("该用户在当前模型快照中没有足够的评分记录，无法给出个性化推荐。")
-        seen = (model.ratings[user_index] > 0).copy()
-        for row in self._ratings(user_id):
-            if 1 <= row["movie_id"] <= len(seen):
-                seen[row["movie_id"] - 1] = True
+        if type(user_id) is int:
+            user_index = user_id - 1
+            if user_index >= model.ratings.shape[0] or not (model.ratings[user_index] > 0).any():
+                raise CatalogueError("该用户在当前模型快照中没有足够的评分记录，无法给出个性化推荐。")
+            seen = (model.ratings[user_index] > 0).copy()
+            for row in self._ratings(user_id):
+                if 1 <= row["movie_id"] <= len(seen):
+                    seen[row["movie_id"] - 1] = True
+            scores = model.predict_user(user_index)
+            profile = model.profiles[user_index]
+            explain = lambda movie_id: model.explain(user_index, movie_id - 1)
+        else:
+            taste = self._account_taste(user_id, model)
+            seen, scores, profile = taste.seen, taste.scores, taste.profile
+            explain = lambda movie_id: taste.explain(movie_id - 1)
         allowed_ids = self._matching_movies(genre, exclude_genre, year_from, year_to)
         allowed = np.array([i in allowed_ids for i in range(1, len(seen) + 1)], dtype=bool)
-        rows = rerank(model.predict_user(user_index), seen, model.counts, model.bins, model.profiles[user_index],
+        rows = rerank(scores, seen, model.counts, model.bins, profile,
                       k=limit, beta=float(manifest.get("parameters", {}).get("beta", 0.0)), allowed=allowed)
         items = []
         for row in rows:
             movie_id = row["movie_id"]
-            info = model.explain(user_index, movie_id - 1)
+            info = explain(movie_id)
             top = [dict(term, title=self.movies[term["movie_id"]]["title"])
                    for term in info["contributions"] if term["movie_id"] in self.movies][:3]
+            content = [dict(term) for term in info.get("content_contributions", [])[:3]]
             items.append(dict(self.movies[movie_id], predicted_rating=info["display_rating"],
                               explanation={"baseline": info["baseline"], "fallback": info["fallback"],
-                                           "top_contributions": top}))
+                                           "top_contributions": top,
+                                           "content_contributions": content}))
         return items
 
     def check_model(self):

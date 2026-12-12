@@ -306,6 +306,16 @@ function movieDetails(movie, expanded) {
     }
     details.append(list);
   }
+  if (info.content_contributions?.length) {
+    const list = element("ul", "contributions");
+    for (const term of info.content_contributions) {
+      const source = term.rating !== null && term.rating !== undefined
+        ? `个人评分 ${term.rating} 星` : term.liked ? "已喜欢" : "已看记录";
+      const change = `${term.contribution >= 0 ? "+" : ""}${term.contribution.toFixed(3)}`;
+      list.append(element("li", "meta", `《${term.title}》 · ${source} · 类型偏好贡献 ${change}`));
+    }
+    details.append(list);
+  }
   return details;
 }
 
@@ -436,7 +446,7 @@ function render(snapshot, scroll = false) {
     renderModelMenu();
   }
   session = snapshot;
-  get("identity").textContent = `MovieLens 演示用户 #${snapshot.user_id}`;
+  get("identity").textContent = snapshot.identity || `MovieLens 演示用户 #${snapshot.user_id}`;
   get("welcome").hidden = snapshot.turns.length > 0;
   const firstRevision = snapshot.revision - snapshot.turns.length + 1;
   for (const revision of thinkingPanels.keys()) {

@@ -95,7 +95,8 @@ def test_local_explanation_reference_sends_evidence_to_model():
     assert payload["result"]["item"] == {
         "title": "Second film",
         "predicted_rating": 4.2,
-        "explanation": {"baseline": 3.7, "fallback": True, "top_contributions": []},
+            "explanation": {"baseline": 3.7, "fallback": True, "top_contributions": [],
+                            "content_contributions": []},
     }
     assert catalogue.calls == [("recommend", 1, {})]
 

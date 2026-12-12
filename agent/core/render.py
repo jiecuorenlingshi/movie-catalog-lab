@@ -1,4 +1,4 @@
-﻿"""Render all catalogue claims and numeric evidence directly from tool results."""
+"""Render all catalogue claims and numeric evidence directly from tool results."""
 from __future__ import annotations
 
 
@@ -15,6 +15,11 @@ def reply_data(result):
                 "top_contributions": [
                     {key: term[key] for key in ("title", "rating", "similarity", "common_users", "contribution")}
                     for term in info["top_contributions"]
+                ],
+                "content_contributions": [
+                    {key: term[key] for key in ("title", "rating", "liked", "status", "contribution")
+                     if key in term}
+                    for term in info.get("content_contributions", [])
                 ],
             }
         return data
@@ -40,6 +45,10 @@ def evidence(item):
         lines.append(f"- 《{term['title']}》的训练快照评分 {term['rating']:g} 星，"
                      f"相似度 {term['similarity']:.3f}，共同评分 {term['common_users']} 人，"
                      f"对预测的贡献 {term['contribution']:+.3f}。")
+    for term in info.get("content_contributions", [])[:3]:
+        signal = (f"个人评分 {term['rating']:g} 星" if term.get("rating") is not None
+                  else "已喜欢" if term.get("liked") else "已看记录")
+        lines.append(f"- 《{term['title']}》的{signal}通过类型偏好贡献 {term['contribution']:+.3f}。")
     return lines
 
 
@@ -50,6 +59,13 @@ def recommendation_summary(item):
     if info["fallback"]:
         return f"{title}的预测目前采用基线。你的评分记录里缺少可用于这部电影的相似影片，个性化依据还比较有限。"
     terms = info["top_contributions"]
+    content = info.get("content_contributions", [])
+    if not terms and content:
+        signal = content[0]
+        source = (f"你给《{signal['title']}》的评分" if signal.get("rating") is not None
+                  else f"你喜欢《{signal['title']}》" if signal.get("liked")
+                  else f"你的《{signal['title']}》观影记录")
+        return f"我推荐{title}时参考了网站里的个人偏好。{source}对它的类型偏好预测产生了影响。"
     positive = next((term for term in terms if term["contribution"] > 0), None)
     negative = next((term for term in terms if term["contribution"] < 0), None)
     if positive:

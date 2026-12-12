@@ -165,7 +165,8 @@ class PersonalTaste:
         self.rated_count = 0
         for record in records:
             movie, rating = record["movie_id"], record["rating"]
-            active = record["status"] in {"watched", "watching"} or rating is not None
+            liked = bool(record.get("liked"))
+            active = record["status"] in {"watched", "watching"} or rating is not None or liked
             if movie:
                 i = movie - 1
                 self.current[movie] = record
@@ -177,6 +178,8 @@ class PersonalTaste:
                     self.seen[i] = True
                 if rating is not None and rating >= 4:
                     profile_weights[model.bins[i]] += 1
+                elif liked:
+                    profile_weights[model.bins[i]] += .75
                 elif rating is None and record["status"] == "watched":
                     profile_weights[model.bins[i]] += .15
                 vector = features[i]
@@ -187,7 +190,8 @@ class PersonalTaste:
                     if label in genre_index:
                         vector[genre_index[label]] = idf[genre_index[label]]
                 vector /= max(np.linalg.norm(vector), 1e-12)
-            weight = (rating - 3) / 2 if rating is not None else .15 if record["status"] == "watched" else 0
+            weight = ((rating - 3) / 2 if rating is not None else
+                      .75 if liked else .15 if record["status"] == "watched" else 0)
             if weight and np.any(vector):
                 self.content_sources.append((record, vector, weight))
         # Exclude all duplicate catalogue representations of a watched film.
@@ -218,7 +222,7 @@ class PersonalTaste:
         if not self.has_evidence:
             self.note = "还没有能参与预测的评分或类型线索，暂时展示基础推荐。可在观影档案中匹配影片或补充评分。"
         elif not self.rated_count:
-            self.note = "目前根据已看影片及文件中的类型线索推荐；补充评分后，可以更好地区分喜欢与不喜欢。"
+            self.note = "目前根据喜欢、已看影片及类型线索推荐；补充评分后，可以更好地区分喜欢与不喜欢。"
         else:
             self.note = f"已使用 {self.rated_count} 部匹配影片的个人评分，并结合类型偏好生成推荐；已看与在看影片已排除。"
 
@@ -247,13 +251,14 @@ class PersonalTaste:
             contribution = float(.7 * (self.features[movie] @ vector) * weight / self.content_denominator)
             if abs(contribution) > 1e-12:
                 content.append({"title": record["title"], "rating": record["rating"],
+                                "liked": bool(record.get("liked")),
                                 "contribution": contribution, "status": record["status"]})
         content.sort(key=lambda t: -abs(t["contribution"]))
         base = float(self.baseline[movie])
         correction = float(self.content_correction[movie])
         prediction = float(self.scores[movie])
         return {"baseline": base, "raw_prediction": prediction, "display_rating": float(np.clip(prediction, 1, 5)),
-                "neighbor_count": len(contributions), "fallback": not contributions,
+                "neighbor_count": len(contributions), "fallback": not contributions and not content,
                 "contributions": contributions, "personal": True, "content_correction": correction,
                 "content_contributions": content[:12], "content_other": sum(t["contribution"] for t in content[12:]),
                 "content_count": len(content),

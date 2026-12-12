@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,12 @@ DATA = ROOT / "data"
 ARTIFACTS = ROOT / "artifacts"
 SOURCE = "https://files.grouplens.org/datasets/movielens/ml-100k.zip"
 READ_ME = "https://files.grouplens.org/datasets/movielens/ml-100k-README.txt"
+
+
+def dataset_directory() -> Path:
+    value = os.environ.get("MOVIELENS_DATA_DIR", "").strip()
+    path = Path(value).expanduser() if value else DATA / "ml-100k"
+    return path if path.is_absolute() else ROOT / path
 
 
 def write_json(path: Path, obj) -> None:
@@ -83,7 +90,7 @@ class Dataset:
 
 
 def load_dataset(directory: Path | None = None) -> Dataset:
-    directory = directory or DATA / "ml-100k"
+    directory = directory or dataset_directory()
     ratings = pd.read_csv(directory / "u.data", sep="\t", names=["user_id", "movie_id", "rating", "timestamp"])
     users = pd.read_csv(directory / "u.user", sep="|", encoding="latin-1", names=["user_id", "age", "gender", "occupation", "zip_code"])
     movie_raw = pd.read_csv(directory / "u.item", sep="|", encoding="latin-1", header=None)

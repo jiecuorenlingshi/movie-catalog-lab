@@ -49,6 +49,19 @@ EXPORTS = {"comparison.csv", "validation_trials.csv", "ablation.csv", "sparsity.
            "locked_parameters.json", "data_snapshot.json", "test_results.json"}
 
 
+def configured_manifest_path() -> Path:
+    value = os.environ.get("AGENT_MANIFEST", "").strip()
+    path = Path(value).expanduser() if value else ARTIFACTS / "latest.json"
+    return (path if path.is_absolute() else ROOT / path).resolve()
+
+
+def manifest_asset(manifest_path: Path, value: str) -> Path:
+    path = Path(value)
+    if not path.is_absolute():
+        path = manifest_path.parent.parent / path
+    return path.resolve()
+
+
 def records(frame):
     return json.loads(frame.to_json(orient="records", force_ascii=False))
 
@@ -115,13 +128,13 @@ class Cinema:
         if asset_signature != self.asset_signature:
             self.art = json.loads(asset_file.read_text(encoding="utf-8"))
             self.asset_signature = asset_signature
-        path = ARTIFACTS / "latest.json"
+        path = configured_manifest_path()
         signature = path.stat().st_mtime_ns
         if signature != self.manifest_signature:
             manifest = json.loads(path.read_text(encoding="utf-8"))
-            model = ItemKNN.load(ROOT / manifest["model_path"])
+            model = ItemKNN.load(manifest_asset(path, manifest["model_path"]))
             self.manifest, self.model = manifest, model
-            self.out = ROOT / manifest["output_dir"]
+            self.out = manifest_asset(path, manifest["output_dir"])
             self.manifest_signature = signature
             self.predictions.cache_clear()
             self.personal_cache = None

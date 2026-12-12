@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from scripts import start_demo
+from engine.web import configured_manifest_path, manifest_asset
 
 
 def test_windows_batch_entries_are_ascii_crlf():
@@ -33,6 +34,17 @@ def test_launcher_honors_external_agent_manifest(tmp_path, monkeypatch):
     manifest = tmp_path / "runtime" / "artifacts" / "latest.json"
     monkeypatch.setenv("AGENT_MANIFEST", str(manifest))
     assert start_demo.configured_manifest() == manifest
+
+
+def test_web_resolves_external_manifest_assets(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    manifest = runtime / "artifacts" / "latest.json"
+    monkeypatch.setenv("AGENT_MANIFEST", str(manifest))
+
+    assert configured_manifest_path() == manifest.resolve()
+    assert manifest_asset(manifest, "artifacts/run/model.npz") == (
+        runtime / "artifacts" / "run" / "model.npz"
+    ).resolve()
 
 
 def test_launcher_reuses_only_current_backend(tmp_path, monkeypatch):

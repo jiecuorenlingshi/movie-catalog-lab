@@ -72,6 +72,26 @@ def test_read_only_sqlite_history_similarity_and_filtering(catalogue_files):
         catalogue.close()
 
 
+def test_relative_model_path_uses_the_external_manifest_project_root(catalogue_files, tmp_path):
+    url, _, _ = catalogue_files
+    runtime = tmp_path / "separate-runtime"
+    artifacts = runtime / "artifacts"
+    model = artifacts / "run-1" / "serving_model.npz"
+    model.parent.mkdir(parents=True)
+    manifest = artifacts / "latest.json"
+    manifest.write_text(json.dumps({
+        "serving_run_id": "fixture",
+        "model_path": "artifacts/run-1/serving_model.npz",
+        "parameters": {"beta": 0},
+    }), encoding="utf-8")
+
+    catalogue = ReadOnlyCatalogue(url, manifest)
+    try:
+        assert catalogue._manifest()[2] == model.resolve()
+    finally:
+        catalogue.close()
+
+
 def test_recommend_reuses_saved_itemknn_and_excludes_current_ratings(catalogue_files):
     np = pytest.importorskip("numpy")
     from engine.models import Config

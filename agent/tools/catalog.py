@@ -297,11 +297,19 @@ class ReadOnlyCatalogue:
 
     def _manifest(self):
         try:
-            manifest = json.loads(Path(self.manifest_path).read_text(encoding="utf-8-sig"))
+            manifest_path = Path(self.manifest_path).resolve()
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
             run_id = manifest["serving_run_id"]
             if not isinstance(run_id, str) or not run_id:
                 raise ValueError
-            path = PROJECT_ROOT / manifest["model_path"]
+            path = Path(manifest["model_path"])
+            if not path.is_absolute():
+                # A standard latest.json lives in <runtime-root>/artifacts/ and
+                # stores model_path relative to that runtime root. Resolving it
+                # beside the manifest lets a Git checkout safely reuse data and
+                # model artifacts kept in a separate deployment directory.
+                path = manifest_path.parent.parent / path
+            path = path.resolve()
         except (OSError, ValueError, KeyError, TypeError):
             raise CatalogueError("无法读取 AGENT_MANIFEST 指定的演示清单。请提供原工程训练生成的 latest.json。") from None
         return manifest, run_id, path

@@ -2,7 +2,7 @@ import json
 import os
 from pathlib import Path
 
-from scripts import start_demo
+from scripts import start_demo, start_proxy
 from engine.web import configured_manifest_path, manifest_asset
 
 
@@ -68,3 +68,34 @@ def test_launcher_reuses_only_current_backend(tmp_path, monkeypatch):
     data['source_version']='outdated'
     state.write_text(json.dumps(data))
     assert start_demo.existing_server() is None
+
+
+def test_public_launcher_loads_untracked_runtime_env_with_process_precedence(tmp_path, monkeypatch):
+    runtime = tmp_path / "yingdeng-runtime.env"
+    runtime.write_text(
+        "# server-only settings\n"
+        "AGENT_QWEN_CLOUD_API_KEY=file-secret\n"
+        "MOVIE_AGENT_PUBLIC_ORIGIN='https://movie.example.org'\n"
+        "invalid-name=ignored\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_QWEN_CLOUD_API_KEY", "process-secret")
+    env = start_proxy.runtime_environment(runtime)
+    assert env["AGENT_QWEN_CLOUD_API_KEY"] == "process-secret"
+    assert env["MOVIE_AGENT_PUBLIC_ORIGIN"] == "https://movie.example.org"
+    assert "invalid-name" not in env
+
+
+def test_public_agent_origin_requires_canonical_https_origin():
+    assert start_proxy.agent_origin({"MOVIE_AGENT_PUBLIC_ORIGIN": ""}) == ""
+    assert start_proxy.agent_origin({
+        "MOVIE_AGENT_PUBLIC_ORIGIN": "https://movie.example.org",
+    }) == "https://movie.example.org"
+    for invalid in ("http://movie.example.org", "https://movie.example.org/",
+                    "https://movie.example.org/agent", "https://user@movie.example.org"):
+        try:
+            start_proxy.agent_origin({"MOVIE_AGENT_PUBLIC_ORIGIN": invalid})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted invalid origin: {invalid}")

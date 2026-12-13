@@ -6,3 +6,4 @@ data/
 artifacts/
 .env
 *.log
+deploy/yingdeng-runtime.env

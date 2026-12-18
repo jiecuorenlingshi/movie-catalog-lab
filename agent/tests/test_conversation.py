@@ -359,3 +359,10 @@ def test_assent_to_two_offered_choices_asks_which_one():
     agent.answer_turn("我现在心情不太好")
     result = agent.answer_turn("好的").result
     assert "电影推荐，还是先聊聊" in result["message"] and not catalogue.calls
+
+
+def test_offline_catalogue_without_cloud_keys():
+    bot = ConversationAgent(None, CatalogueDouble(), 1)
+    assert bot.answer_turn("推荐两部电影").result["action"] == "recommend"
+    assert bot.answer_turn("查看我的评分历史").result["items"][0]["rating"] == 4
+    assert "本地片库" in bot.answer_turn("你好").result["message"]

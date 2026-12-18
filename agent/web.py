@@ -44,6 +44,7 @@ MOVIE_FIELDS = (
     "id", "title", "year", "genres", "rating", "predicted_rating", "similarity", "common_users",
 )
 MODEL_LABELS = {
+    "offline": "本地片库（无大模型）",
     "terra": "gpt6.1terra",
     "deepseek": "deepseek flash",
     "qwen_cloud": "千问（云端）",
@@ -275,6 +276,8 @@ class ChatServer(ThreadingHTTPServer):
         self.default_model = default_model
         self.models = []
         for key, label in MODEL_LABELS.items():
+            if key == "offline" and key not in providers:
+                continue
             modes = getattr(providers.get(key), "thinking_modes", ())
             reason = THINKING_UNAVAILABLE.get(key, "当前接口未确认支持可调的思考强度。")
             if key not in providers:
@@ -614,7 +617,9 @@ def main(argv=None):
                 )
             except ValueError:
                 print(f"{MODEL_LABELS[model]} 的服务端配置未完成或无效。", file=sys.stderr)
-        if default_model not in providers and providers:
+        if not providers:
+            providers["offline"] = None
+        if default_model not in providers:
             default_model = next(iter(providers))
         catalogue = ReadOnlyCatalogue(settings.database_url, settings.manifest_path)
         catalogue.validate_user(args.user_id)

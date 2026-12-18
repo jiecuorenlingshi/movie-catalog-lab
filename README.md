@@ -309,3 +309,11 @@ $env:CATALOG_DATABASE_URL = 'postgresql+psycopg://用户名:密码@localhost:543
 - [Matrix Factorization Techniques for Recommender Systems](https://doi.org/10.1109/MC.2009.263)
 
 按官方要求引用：F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4), Article 19. DOI: 10.1145/2827872。
+
+## 影灯与电影推荐联合启动
+
+双击「启动演示.cmd」，登录后点击「影灯」。首页默认使用已发布的 EASE 模型，影灯使用自己的片库查询工具。没有配置语言模型时，网页会显示「本地片库（无大模型）」，只识别有限的查询句式。可依次试用「推荐三部喜剧」「为什么推荐第一部」「查看我的评分历史」「找和 Toy Story 相似的电影」。
+
+本机语言模型配置参考 [agent/.env.example](agent/.env.example)，实际值放在本机 agent/.env。HTTPS 反向代理版请按[影灯部署说明](docs/yingdeng-deployment.md)单独配置。普通 HTTP 局域网启动器仅提供原网站。请勿提交实际密钥或账号数据库。
+
+准备好本地 MovieLens 数据及模型后，可运行 `python -m pytest tests agent/tests -q` 联合检查两套测试。

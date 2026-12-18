@@ -4,7 +4,13 @@ import pytest
 from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 
-from engine.data import Dataset, split_ratings
+from engine.data import Dataset, dataset_directory, split_ratings
+
+
+def test_external_movielens_directory_is_configurable(tmp_path, monkeypatch):
+    external = tmp_path / "runtime-data" / "ml-100k"
+    monkeypatch.setenv("MOVIELENS_DATA_DIR", str(external))
+    assert dataset_directory() == external
 from engine.models import ItemKNN, Config
 from engine.pipeline import select_calibration
 from engine.store import Store, model_runs, ratings, split_ratings as snapshot_table

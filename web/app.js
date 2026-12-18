@@ -304,6 +304,7 @@ async function init() {
   $('#loading').hidden=false; $('#fatalError').hidden=true;
   try {
     state.boot=await api('bootstrap');
+    $('#agentEntry').hidden=!state.boot.features?.includes('agent');
     if('account' in state.boot && !state.boot.account) { showAccountGate(state.boot); return; }
     configureAccount();
     if(!state.boot.personal) throw new Error('检测到旧版演示仍在运行。请在原启动窗口按 Ctrl+C 关闭，再双击“启动演示.cmd”载入导入功能。');

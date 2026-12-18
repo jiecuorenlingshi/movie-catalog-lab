@@ -39,6 +39,7 @@ from .watch import load_sources, watch_options
 from .security import LocalHTTPServer, RequestBudget, strict_json, lan_addresses
 from . import ease
 from .auth import Accounts, ScopedStore, AuthError, COOKIE, SESSION_SECONDS
+from .agent_proxy import proxy_agent
 
 WEB = ROOT / "web"
 GENRES = {"unknown": "未知", "Action": "动作", "Adventure": "冒险", "Animation": "动画", "Children's": "儿童",
@@ -48,6 +49,19 @@ GENRES = {"unknown": "未知", "Action": "动作", "Adventure": "冒险", "Anima
 EXPORTS = {"comparison.csv", "validation_trials.csv", "ablation.csv", "sparsity.csv", "stability.csv",
            "structure_benchmark.csv", "database_benchmark.json", "paired_bootstrap.json", "explanation_audit.json",
            "locked_parameters.json", "data_snapshot.json", "test_results.json"}
+
+
+def configured_manifest_path() -> Path:
+    value = os.environ.get("AGENT_MANIFEST", "").strip()
+    path = Path(value).expanduser() if value else ARTIFACTS / "latest.json"
+    return (path if path.is_absolute() else ROOT / path).resolve()
+
+
+def manifest_asset(manifest_path: Path, value: str) -> Path:
+    path = Path(value)
+    if not path.is_absolute():
+        path = manifest_path.parent.parent / path
+    return path.resolve()
 
 
 def records(frame):
@@ -121,11 +135,11 @@ class Cinema:
                 for path, stamp in zip(asset_files, asset_signature)
             )
             self.asset_signature = asset_signature
-        path = ARTIFACTS / "latest.json"
+        path = configured_manifest_path()
         signature = path.stat().st_mtime_ns
         if signature != self.manifest_signature:
             manifest = json.loads(path.read_text(encoding="utf-8"))
-            model = ItemKNN.load(ROOT / manifest["model_path"])
+            model = ItemKNN.load(manifest_asset(path, manifest["model_path"]))
             self.ease = None
             if manifest.get("ranking_model"):
                 try:
@@ -135,7 +149,7 @@ class Cinema:
                     import logging
                     logging.warning("EASE 不可用，恢复原排序: %s", exc)
             self.manifest, self.model = manifest, model
-            self.out = ROOT / manifest["output_dir"]
+            self.out = manifest_asset(path, manifest["output_dir"])
             self.manifest_signature = signature
             self.predictions.cache_clear()
             self.personal_cache = None
@@ -539,6 +553,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
+        if proxy_agent(self):
+            return
         if not self.local_host():
             return self.payload(403, {"error": "请通过本机地址访问"})
         parsed = urlsplit(self.path)
@@ -564,6 +580,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
                     app.reload()
                     if path == "/api/bootstrap":
                         result = app.bootstrap()
+                        if getattr(self.server, "agent_port", None):
+                            result["features"].append("agent")
                     elif path == "/api/recommendations":
                         result = app.recommendations(params)
                     elif path == "/api/movie":
@@ -615,6 +633,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
             self.payload(500, {"error": "读取数据失败，请查看演示日志后重试"})
 
     def do_POST(self):
+        if proxy_agent(self):
+            return
         if not self.local_host():
             return self.payload(403, {"error": "请通过本机地址访问"})
         if not self.same_origin():
@@ -801,6 +821,8 @@ class CinemaHandler(BaseHTTPRequestHandler):
         context = self.server.cinema.for_account(actor["account_id"])
         context.reload()
         result = context.bootstrap()
+        if getattr(self.server, "agent_port", None):
+            result["features"].append("agent")
         if actor["role"] != "admin":
             result["users"] = result["users"][:1]
             result["training"] = {"state":"idle"}
@@ -873,6 +895,8 @@ def main():
         help="运行在反向代理之后：信任 X-Forwarded-For/Proto/Host，只监听本机回环")
     parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
         help="反代对外使用的主机名或 IP，可重复")
+    parser.add_argument("--agent-port", type=int, default=0,
+        help="影灯回环服务端口；0 表示不启用 /agent/ 转发")
     parser.add_argument("--cert", help="HTTPS PEM certificate")
     parser.add_argument("--key", help="HTTPS private key")
     args = parser.parse_args()
@@ -883,6 +907,10 @@ def main():
     server = LocalHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), CinemaHandler)
     server.cinema = app
     server.auth = Accounts(app.store)
+    server.agent_port = args.agent_port or None
+    server.agent_gateway_token = os.environ.get("MOVIE_AGENT_GATEWAY_TOKEN", "")
+    if server.agent_port and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", server.agent_gateway_token):
+        raise ValueError("启用 /agent/ 时需要有效的 MOVIE_AGENT_GATEWAY_TOKEN")
     server.allowed_hosts = {"127.0.0.1","localhost"}
     server.behind_proxy = bool(args.proxy)
     if args.lan: server.allowed_hosts.update(lan_addresses())

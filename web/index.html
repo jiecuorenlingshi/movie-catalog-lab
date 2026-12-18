@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/cinema.css">
   <link rel="stylesheet" href="/accounts.css">
+  <link rel="stylesheet" href="/agent-link.css">
   <script src="/app.js" defer></script>
   <script src="/peers.js" defer></script>
   <script src="/motion.js" defer></script>
@@ -29,6 +30,7 @@
       <button data-view="favorites">喜欢 <span id="favoriteCount"></span></button>
       <button data-view="history">观影档案</button>
       <button data-view="lab">实验室</button>
+      <a class="agent-link" id="agentEntry" href="/agent/" aria-label="打开影灯电影助手" hidden>影灯</a>
     </nav>
     <div class="header-actions"><button class="search-trigger" id="openSearch" aria-label="搜索电影"><span data-icon="search"></span><span>搜索电影</span><kbd>Ctrl K</kbd></button><button class="avatar" id="openProfile" aria-label="切换评分用户">01</button></div>
   </header>

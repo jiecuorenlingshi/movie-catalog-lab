@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>影灯 · MovieLens 电影助手</title>
+  <link rel="stylesheet" href="./glass-surface.css">
+  <link rel="stylesheet" href="./chat.css">
+  <script src="./liquid-glass.js" defer></script>
+  <script src="./chat.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner glass-surface glass-sheen" data-refract>
+      <button type="button" class="brand" id="avatar-picker" aria-haspopup="dialog" aria-label="影灯，选择头像">
+        <img class="avatar assistant-avatar" src="./avatars/projectionist.png" width="40" height="40" alt="">
+        <span>影灯 <small>电影助手</small></span>
+      </button>
+      <span id="identity" class="identity">正在连接</span>
+      <div class="top-actions">
+        <a class="quiet site-return" href="/">返回网站</a>
+        <button id="model" class="quiet glass-surface glass-sheen" type="button"
+                popovertarget="model-menu" aria-haspopup="menu" aria-expanded="false"
+                aria-labelledby="model-label model-name" aria-describedby="model-status" disabled>
+          <span class="model-lens" aria-hidden="true"></span>
+          <span class="sr-only" id="model-label">回复模型</span>
+          <span id="model-name">选择模型</span>
+          <span class="model-chevron" aria-hidden="true"></span>
+        </button>
+        <div id="model-menu" class="model-menu glass-surface glass-sheen" popover
+             role="menu" aria-labelledby="model-label" data-refract></div>
+        <button type="button" class="quiet glass-surface glass-sheen" id="reset" disabled>重新开始</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="room" id="room">
+      <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+        <h1 id="welcome-title">今天想看什么？</h1>
+        <p>查历史评分、找相似电影，或聊聊一份推荐片单。</p>
+        <div class="examples" aria-label="试试这些问题">
+          <button type="button" disabled>查我的 4 星以上科幻片</button>
+          <button type="button" disabled>推荐5部科幻电影</button>
+          <button type="button" disabled>找和 Star Trek 相似的电影</button>
+        </div>
+      </section>
+      <section id="turns" aria-label="对话记录" aria-live="polite"></section>
+      <div id="outgoing"></div>
+    </div>
+  </main>
+  <footer>
+    <div class="composer glass-surface glass-sheen" data-refract>
+      <div class="feedback" id="feedback" hidden>
+        <span id="error" role="alert"></span>
+        <button type="button" class="quiet" id="retry">重试</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+      <p class="status" id="model-status" role="status"></p>
+      <div class="reply-style-settings">
+        <label for="reply-style">回复风格</label>
+        <select id="reply-style" class="glass-surface" aria-label="选择回复风格">
+          <option value="objective">客观</option>
+          <option value="playful">风趣</option>
+        </select>
+        <span id="reply-style-note">只使用数据库能够支持的事实</span>
+      </div>
+      <div class="thinking-settings" hidden>
+        <label id="thinking-label" for="thinking-mode">思考强度</label>
+        <div id="thinking-track" class="glass-surface glass-sheen" hidden>
+          <span class="mode-thumb" aria-hidden="true"></span>
+          <div id="thinking-labels" aria-hidden="true"></div>
+          <input id="thinking-mode" type="range" min="0" max="1" step="1" value="0"
+                 aria-describedby="thinking-note" disabled>
+        </div>
+        <span id="thinking-note"></span>
+      </div>
+      <form id="form">
+        <label class="sr-only" for="message">聊天消息</label>
+        <textarea id="message" maxlength="2000" rows="2" placeholder="输入片名、筛选条件，或直接聊天" required></textarea>
+        <button type="submit" class="send glass-sheen" id="send" disabled>发送 <span aria-hidden="true">↑</span></button>
+      </form>
+      <p class="hint">Enter 发送 · Shift+Enter 换行</p>
+    </div>
+  </footer>
+  <dialog id="avatars" class="glass-surface glass-sheen" aria-labelledby="avatars-title">
+    <div class="avatar-heading">
+      <h2 id="avatars-title">给影灯选个头像</h2>
+      <button type="button" id="close-avatars" class="quiet">关闭</button>
+    </div>
+    <div class="avatar-options" role="group" aria-labelledby="avatars-title">
+      <button type="button" data-avatar="projectionist" aria-pressed="true">
+        <img class="avatar" src="./avatars/projectionist.png" width="76" height="76" alt="">放映员
+      </button>
+      <button type="button" data-avatar="film-cat" aria-pressed="false">
+        <img class="avatar" src="./avatars/film-cat.png" width="76" height="76" alt="">胶片猫
+      </button>
+      <button type="button" data-avatar="clapper" aria-pressed="false">
+        <img class="avatar" src="./avatars/clapper.png" width="76" height="76" alt="">拍板仔
+      </button>
+      <button type="button" data-avatar="space-viewer" aria-pressed="false">
+        <img class="avatar" src="./avatars/space-viewer.png" width="76" height="76" alt="">太空观众
+      </button>
+    </div>
+  </dialog>
+</body>
+</html>

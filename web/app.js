@@ -100,7 +100,7 @@ async function loadDiscover() {
     state.recommendations = data;
     $('#personalWelcome').textContent = data.personal ? data.personal.note : '带上你在豆瓣看过的电影，让下一场放映更懂你。';
     status(data.stale);
-    $('#currentMode').textContent = ({personal:'个人热门校准',taste:'仅口味匹配',penalty:'统一热门惩罚'})[state.mode] + (state.genre ? ` · ${state.genre}` : '');
+    $('#currentMode').textContent = (data.fallback_reason ? '热门推荐 · '+data.fallback_reason : {ease:'EASE · 高分电影关联',personal:'个人热门校准',taste:'仅口味匹配',penalty:'统一热门惩罚'}[state.mode]) + (state.genre ? ` · ${state.genre}` : '');
     renderCoverflow(data.items);
     $('#filmRail').innerHTML = data.items.map(m=>card(m)).join('');
     $('#listCount').textContent = `${data.items.length} 部候选`;
@@ -110,7 +110,7 @@ async function loadDiscover() {
 }
 
 async function view(name) {
-  if(!['discover','similar','favorites','history','lab'].includes(name)) return;
+  if(!['discover','similar','peers','favorites','history','lab'].includes(name)) return;
   state.view = name;
   if(name!=='discover'){++state.homeRequest;$('#discover').classList.remove('section-busy');}
   if(name!=='similar'){++cinemaUI.exploreTicket;cinemaUI.loading=false;}
@@ -123,12 +123,13 @@ async function view(name) {
     if(active) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');
   });
   if(name!=='similar') history.replaceState(null,'',name==='favorites'?'#view=favorites':location.pathname);
-  document.title = `${{discover:'为你放映',similar:'电影漫游',favorites:'我喜欢的电影',history:'观影档案',lab:'推荐实验室'}[name]}`;
+  document.title = `${{discover:'为你放映',similar:'电影漫游',peers:'相似用户',favorites:'我喜欢的电影',history:'观影档案',lab:'推荐实验室'}[name]}`;
   window.scrollTo({top:0,behavior:'instant'});
   if(name==='discover')cinemaUI.flow?.resume();
   try {
     if(name==='discover') await loadDiscover();
     if(name==='similar') await loadSimilar();
+    if(name==='peers') await loadPeers();
     if(name==='favorites') await loadFavorites();
     if(name==='history') await loadHistory();
     if(name==='lab') await loadLab();
@@ -141,7 +142,7 @@ async function showMovie(id) {
   $('#movieContent').innerHTML = '<div class="busy-inline">正在读取这部电影的推荐依据…</div>';
   modal('movieDialog');
   try {
-    const result = await api(`movie?id=${id}&user=${user}`);
+    const result = await api(`movie?id=${id}&user=${user}&mode=${state.view==='peers'?'peers':state.mode}&genre=${encodeURIComponent(state.genre)}`);
     if(ticket!==state.detailRequest || !$('#movieDialog').open || user!==state.user) return;
     state.detail = {...result,user};
     renderMovie();
@@ -172,7 +173,10 @@ function renderMovie() {
   status(stale);
   const terms = e.contributions;
   const contributionSum = terms.reduce((sum,t)=>sum+t.contribution,0);
-  $('#movieContent').innerHTML = `<div class="movie-detail"><div class="detail-art">${poster(m,true)}<div class="detail-art-caption">${esc(m.english_title).toUpperCase()}<br>${m.year} / FRAME BY FRAME</div></div><div class="detail-body"><p class="eyebrow">A FILM, THROUGH YOUR EYES</p><h2>${esc(m.title)}</h2><p class="original-title">${esc(m.original_title)}</p><p class="film-meta">${movieTagLabels(m)}<span class="meta-dot">/</span>${esc(m.popularity)}</p><div class="detail-scores"><div><small>个人预测</small><strong>${number(e.display_rating)}</strong><em>/ 5</em></div><div><small>总体均分</small><strong>${number(m.average)}</strong><em>/ 5</em></div><div><small>评分人数</small><strong>${m.rating_count}</strong></div></div><p class="detail-helper">个人预测是模型的评分估计。总体均分与人数来自当前模型的训练记录。</p><form class="rating-form" id="ratingForm"><div class="rating-title"><span>你会给这部电影几颗星？</span><span id="ratingLabel">${rating ? `已评 ${rating} 星` : '尚未评分'}</span></div><input type="hidden" id="selectedRating" value="${rating || ''}"><div class="rating-stars" role="group" aria-label="选择一至五星">${[1,2,3,4,5].map(i=>`<button type="button" class="rating-star ${i<=(rating||0)?'chosen':''}" data-rating="${i}" aria-label="${i} 星" aria-pressed="${rating===i}">${icon('star')}</button>`).join('')}</div><div class="rating-actions"><button class="primary" id="saveRating" type="submit">${rating ? '更新评分' : '记录评分'}</button><button class="subtle-button" type="button" data-find-similar="${m.id}">${icon('link')}寻找相似影片</button></div></form><details class="explanation"><summary>这次推荐的依据</summary><p class="explanation-copy">${e.fallback ? '满足条件的相似评分不足，本次回退到用户与电影的基础估计。' : `你评过的 ${e.neighbor_count} 部相关电影参与了预测。下方列出每部电影在当前模型中的实际贡献。`}</p>${terms.map(t=>`<div class="contribution"><div>${esc(t.title)}<small>你评 ${t.rating} 星 · 相似度 ${number(t.similarity,3)} · ${t.common_users} 人共同评分</small></div><span>${t.contribution>=0?'+':''}${number(t.contribution,4)}</span></div>`).join('')}<p class="fine-print">基础估计 ${number(e.baseline,4)} ${contributionSum>=0?'+':'−'} 历史贡献 ${number(Math.abs(contributionSum),4)} ${e.personal ? `${e.content_correction>=0?'+':'−'} 类型线索 ${number(Math.abs(e.content_correction),4)} ` : ''}= 原始预测 ${number(e.raw_prediction,4)}。页面显示范围限制在 1—5 星。相似关系不代表因果关系。</p></details>${m.poster_source ? `<a class="source-link" href="${esc(m.poster_source)}" target="_blank" rel="noreferrer">海报与电影资料来源 ↗</a>` : '<p class="fine-print">尚未缓存这部电影的海报，当前显示文字封面。</p>'}</div></div>`;
+  const r=m.rank_explanation;
+  const rankNote=!r?'':r.algorithm==='Popularity'?'<p>本次按评分人数排序。</p>':
+    `<section class="movie-synopsis"><h3>EASE 排序依据</h3><p>${r.contributions.map(t=>esc(t.title)+' +'+number(t.weight,4)).join(' · ') || '没有正向贡献'}。其余贡献合计 ${number(r.remainder,4)}。排序分 ${number(r.ranking_score,4)}，与预测星级分开计算。</p></section>`;
+  $('#movieContent').innerHTML = `<div class="movie-detail"><div class="detail-art">${poster(m,true)}</div><div class="detail-body"><h2>${esc(m.title)}</h2><p class="original-title">${esc(m.original_title)}</p><p class="film-meta">${movieTagLabels(m)}<span class="meta-dot">/</span>${esc(m.popularity)}</p>${rankNote}<section class="movie-synopsis"><h3>剧情简介</h3><p>${esc(m.synopsis || '暂无剧情简介。')}</p>${m.synopsis_source ? `<a class="source-link" href="${esc(m.synopsis_source)}" target="_blank" rel="noreferrer">简介来源 ↗</a>` : ''}</section><div class="detail-scores"><div><small>${state.view==='peers'?'原评分模型预测':'个人预测'}</small><strong>${number(e.display_rating)}</strong><em>/ 5</em></div><div><small>总体均分</small><strong>${number(m.average)}</strong><em>/ 5</em></div><div><small>评分人数</small><strong>${m.rating_count}</strong></div></div><p class="detail-helper">${state.view==='peers'?'本页显示原评分模型预测，相似用户页显示 Bias-UserKNN 预测。':'个人预测是模型的评分估计。'}总体均分与人数来自当前模型的训练记录。</p><form class="rating-form" id="ratingForm"><div class="rating-title"><span>我的评分</span><span id="ratingLabel">${rating ? `已评 ${rating} 星` : '尚未评分'}</span></div><input type="hidden" id="selectedRating" value="${rating || ''}"><div class="rating-stars" role="group" aria-label="选择一至五星">${[1,2,3,4,5].map(i=>`<button type="button" class="rating-star ${i<=(rating||0)?'chosen':''}" data-rating="${i}" aria-label="${i} 星" aria-pressed="${rating===i}">${icon('star')}</button>`).join('')}</div><div class="rating-actions"><button class="primary" id="saveRating" type="submit">${rating ? '更新评分' : '记录评分'}</button><button class="subtle-button" type="button" data-find-similar="${m.id}">${icon('link')}寻找相似影片</button></div></form><details class="explanation"><summary>这次推荐的依据</summary><p class="explanation-copy">${e.fallback ? '满足条件的相似评分不足，本次回退到用户与电影的基础估计。' : `你评过的 ${e.neighbor_count} 部相关电影参与了预测。下方列出每部电影在当前模型中的实际贡献。`}</p>${terms.map(t=>`<div class="contribution"><div>${esc(t.title)}<small>你评 ${t.rating} 星 · 相似度 ${number(t.similarity,3)} · ${t.common_users} 人共同评分</small></div><span>${t.contribution>=0?'+':''}${number(t.contribution,4)}</span></div>`).join('')}<p class="fine-print">基础估计 ${number(e.baseline,4)} ${contributionSum>=0?'+':'−'} 历史贡献 ${number(Math.abs(contributionSum),4)} ${e.personal ? `${e.content_correction>=0?'+':'−'} 类型线索 ${number(Math.abs(e.content_correction),4)} ` : ''}= 原始预测 ${number(e.raw_prediction,4)}。页面显示范围限制在 1—5 星。相似关系不代表因果关系。</p></details>${m.poster_source ? `<a class="source-link" href="${esc(m.poster_source)}" target="_blank" rel="noreferrer">海报来源 ↗</a>` : ''}</div></div>`;
   decoratePersonalDetail();
   decorateMovieActions(m);
 }
@@ -186,9 +190,10 @@ async function saveRating(event) {
   try {
     const result = await api('rating',{user:context.user,movie:context.movie.id,rating});
     context.own_rating=rating; context.stale=result.stale; status(result.stale);
-    if(context.user===0) Object.assign(context,await api(`movie?id=${context.movie.id}&user=0`));
+    if(context.user===0) Object.assign(context,await api(`movie?id=${context.movie.id}&user=0&mode=${state.view==='peers'?'peers':state.mode}`));
     if(state.detail===context) renderMovie();
     toast(context.user===0 ? '评分已保存，个人推荐已更新。' : '评分已保存。更新模型后，这条评分会参与新的口味预测。');
+    if(state.view==='peers') await loadPeers();
     if(state.view==='history') await loadHistory();
     if(state.view==='discover') await loadDiscover();
   } catch(error) { toast(error.message); }
@@ -227,8 +232,8 @@ async function search() {
   try {
     const data=await api(`catalog?q=${encodeURIComponent(query)}&limit=60`);
     if(ticket!==state.searchRequest) return;
-    $('#searchMeta').textContent=query ? `找到 ${data.total} 部影片${data.total>60?' · 显示前 60 部':''}` : '从这些熟悉的电影开始 · 按评分人数排列';
-    $('#searchResults').innerHTML=data.items.map(m=>`<button class="search-item" data-search-movie="${m.id}">${poster(m)}<div><strong>${esc(m.title)}</strong><small>${esc(m.original_title)}</small></div><span>${number(m.average,1)}</span></button>`).join('') || empty('还没有找到这部电影','试试英文片名。当前目录来自 MovieLens 100K，主要收录较早上映的电影。');
+    $('#searchMeta').textContent=query ? `找到 ${data.total} 部影片${data.total>60?' · 显示前 60 部':''}` : '按评分人数排序';
+    $('#searchResults').innerHTML=data.items.map(m=>`<button class="search-item" data-search-movie="${m.id}">${poster(m)}<div><strong>${esc(m.title)}</strong><small>${esc(m.original_title)}</small></div><span>${number(m.average,1)}</span></button>`).join('') || empty('未找到匹配的电影','试试英文片名或其他译名。MovieLens 100K 主要收录 1998 年以前的影片。');
   } catch(error) { $('#searchMeta').textContent=error.message; $('#searchResults').innerHTML=''; }
 }
 
@@ -245,7 +250,7 @@ async function loadLab() {
   const deviation=(c['calibration_distance@10']-e['calibration_distance@10'])/c['calibration_distance@10']*100;
   const accuracy=(e['ndcg@10']/c['ndcg@10']-1)*100;
   const exports={'comparison.csv':'六组算法对比','validation_trials.csv':'调参记录','ablation.csv':'消融实验','sparsity.csv':'稀疏性实验','stability.csv':'稳定性实验','structure_benchmark.csv':'数据结构对比','database_benchmark.json':'数据库索引实验','paired_bootstrap.json':'配对置信区间','explanation_audit.json':'解释核验','test_results.json':'完整测试结果'};
-  $('#labContent').innerHTML=`<div class="lab-summary">${[['评分用户',data.summary.users.toLocaleString()],['电影目录',data.summary.movies.toLocaleString()],['真实评分',data.summary.ratings.toLocaleString()],['测试参与用户',e.evaluated_users.toLocaleString()]].map(([l,v])=>`<div class="lab-stat"><small>${l}</small><strong>${v}</strong></div>`).join('')}</div><div class="lab-insight"><div><p class="eyebrow">PERSONAL CALIBRATION</p><h3>更接近你，也有取舍。</h3><p>相较于仅口味匹配，个人热门校准的热度分布偏离<strong>下降 ${number(deviation,1)}%</strong>，NDCG@10 <strong>${accuracy<0?'下降':'上升'} ${number(Math.abs(accuracy),1)}%</strong>。当前探索性实验中，热门推荐基线的 NDCG@10 仍然更高。</p></div><div><p class="eyebrow">READ THE EVIDENCE</p><h3>每个结果，保留完整来路。</h3><p>训练、验证、测试按用户随机划分为 70% / 15% / 15%。参数只在验证集选择，六组算法保留同一测试范围。以下成绩不属于首页使用的全量演示模型。</p></div></div><div class="chart-controls"><h2>算法之间的对照</h2><select id="metricSelect" aria-label="选择对比指标">${Object.entries(metricLabels).map(([v,l])=>`<option value="${v}" ${v===state.chartMetric?'selected':''}>${l}</option>`).join('')}</select></div><div id="metricChart" class="metric-chart" role="img" aria-label="算法对比柱形图"></div><div class="data-table-wrap"><table><thead><tr><th>算法</th><th>NDCG@10 ↑</th><th>Recall@10 ↑</th><th>热度偏离 ↓</th><th>覆盖率</th><th>RMSE ↓</th></tr></thead><tbody>${data.comparison.map(r=>`<tr class="${r.method==='E'?'highlight':''}"><td>${r.method} · ${esc(r.name)}</td>${['ndcg@10','recall@10','calibration_distance@10','catalog_coverage@10','rmse'].map(k=>`<td>${number(r[k],4)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="lab-note">初版使用一个随机种子和有限参数范围，属于开发过程中的探索性结果。未评分不等于不喜欢；这些实验不能证明消除了所有选择偏差。统一热门惩罚的验证参数 γ = ${data.parameters.gamma}，因此该组可能与仅口味匹配一致。</p><div class="section-heading"><h2>把实验带走</h2><span class="heading-line"></span></div><div class="export-list">${Object.entries(exports).filter(([file])=>data.exports[file]).map(([file,label])=>`<a href="${data.exports[file]}" download="${file}">${icon('download')}${label}</a>`).join('')}</div><details class="version-details"><summary>模型版本与参数 · ${esc(data.version)}</summary><pre>${esc(JSON.stringify(data.parameters,null,2))}</pre></details><p class="training-status" id="trainingStatus"></p>`;
+  $('#labContent').innerHTML=`<div class="lab-summary">${[['评分用户',data.summary.users.toLocaleString()],['电影目录',data.summary.movies.toLocaleString()],['真实评分',data.summary.ratings.toLocaleString()],['测试参与用户',e.evaluated_users.toLocaleString()]].map(([l,v])=>`<div class="lab-stat"><small>${l}</small><strong>${v}</strong></div>`).join('')}</div><div class="lab-insight"><div><h3>热门校准结果</h3><p>相较于仅口味匹配，个人热门校准的热度分布偏离<strong>下降 ${number(deviation,1)}%</strong>，NDCG@10 <strong>${accuracy<0?'下降':'上升'} ${number(Math.abs(accuracy),1)}%</strong>。当前探索性实验中，热门推荐基线的 NDCG@10 仍然更高。</p></div><div><h3>数据划分</h3><p>训练、验证、测试按用户随机划分为 70% / 15% / 15%。参数只在验证集选择，六组算法保留同一测试范围。以下成绩不属于首页使用的全量演示模型。</p></div></div><div class="chart-controls"><h2>算法之间的对照</h2><select id="metricSelect" aria-label="选择对比指标">${Object.entries(metricLabels).map(([v,l])=>`<option value="${v}" ${v===state.chartMetric?'selected':''}>${l}</option>`).join('')}</select></div><div id="metricChart" class="metric-chart" role="img" aria-label="算法对比柱形图"></div><div class="data-table-wrap"><table><thead><tr><th>算法</th><th>NDCG@10 ↑</th><th>Recall@10 ↑</th><th>热度偏离 ↓</th><th>覆盖率</th><th>RMSE ↓</th></tr></thead><tbody>${data.comparison.map(r=>`<tr class="${r.method==='E'?'highlight':''}"><td>${r.method} · ${esc(r.name)}</td>${['ndcg@10','recall@10','calibration_distance@10','catalog_coverage@10','rmse'].map(k=>`<td>${number(r[k],4)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="lab-note">初版使用一个随机种子和有限参数范围，属于开发过程中的探索性结果。未评分不等于不喜欢；这些实验不能证明消除了所有选择偏差。统一热门惩罚的验证参数 γ = ${data.parameters.gamma}，因此该组可能与仅口味匹配一致。</p><div class="section-heading"><h2>下载实验结果</h2><span class="heading-line"></span></div><div class="export-list">${Object.entries(exports).filter(([file])=>data.exports[file]).map(([file,label])=>`<a href="${data.exports[file]}" download="${file}">${icon('download')}${label}</a>`).join('')}</div><details class="version-details"><summary>模型版本与参数 · ${esc(data.version)}</summary><pre>${esc(JSON.stringify(data.parameters,null,2))}</pre></details><p class="training-status" id="trainingStatus"></p>`;
   metricChart();
   $('#labContent').insertAdjacentHTML('beforeend','<details class="version-details" id="extraExperiments"><summary>展开分组、稀疏性、数据结构与数据库实验</summary><div id="extraExperimentContent"></div></details>');
   updateTraining(data.training.state);
@@ -257,9 +262,19 @@ async function loadAnalysis() {
   box.dataset.loaded='pending';box.innerHTML='<p class="lab-note">正在读取完整实验记录…</p>';
   try {
     const data=await api('analysis');
-    const labels={case:'实验条件',level:'规模 / 比例',structure:'存储结构',density:'密度',build_ms:'构建 ms',memory_mib:'内存 MiB',lookup_median_us:'查询 μs',common_users_median_us:'共同用户 μs',update_median_us:'更新 μs'};
+    const labels={case:'实验条件',level:'规模 / 比例',structure:'存储结构',density:'密度',build_ms:'构建 ms',memory_mib:'内存 MiB',lookup_median_us:'单点查询 μs',user_scan_median_us:'用户历史 μs',common_cosine_median_us:'电影余弦 μs',
+      common_movies_median_us:'共同电影 μs',user_cosine_median_us:'用户余弦 μs',movie_top10_ms:'相似电影 Top-10 ms',
+      user_top10_ms:'相似用户 Top-10 ms',overwrite_median_us:'改分 μs',insert_median_us:'新增 μs',common_users_median_us:'共同用户 μs',update_median_us:'更新 μs'};
     box.innerHTML=data.tables.map(t=>{
+      const names={DenseRatings:'稠密矩阵',AdjacencyRatings:'双向邻接表',BitmapRatings:'位图索引',SortedRatings:'双向有序数组'};
       const columns=Object.keys(t.rows[0]||{});
+      if(columns.includes('structure')) {
+        for(const row of t.rows) {
+          row.structure=names[row.structure]||row.structure;
+          if(row.case==='density') {row.case='保留评分';row.level=Math.round(100*row.level)+'%';}
+          if(row.case==='scale') row.case='用户数';
+        }
+      }
       return `<h3 class="analysis-heading">${esc(t.title)}</h3><div class="data-table-wrap"><table><thead><tr>${columns.map(k=>`<th>${esc(labels[k]||k)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr>${columns.map(k=>`<td>${typeof r[k]==='number' ? (Number.isInteger(r[k])?r[k]:number(r[k],4)) : esc(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     }).join('') + '<p class="lab-note">内存为结构本身的估算占用，不是整个进程；更新耗时不包含模型重训。结构实验每组重复 3 次。索引实验使用独立数据库副本。</p>' + Object.entries(data.extra).map(([name,value])=>`<details class="version-details"><summary>${esc(({'database_benchmark.json':'数据库索引实验','paired_bootstrap.json':'配对置信区间','explanation_audit.json':'推荐解释核验'})[name]||name)}</summary><pre>${esc(JSON.stringify(value,null,2))}</pre></details>`).join('') + `<details class="version-details"><summary>数据清洗与演示模型记录</summary><pre>${esc(JSON.stringify({database:data.database,serving_run:data.serving_run,cleaning:data.cleaning},null,2))}</pre></details>`;
     box.dataset.loaded='yes';
@@ -297,6 +312,12 @@ async function init() {
     syncLikes();
     const rawSaved=localStorage.getItem(viewerKey()), saved=Number(rawSaved);
     state.user=rawSaved!==null&&state.boot.users.some(u=>u.id===saved)?saved:state.boot.account?0:state.boot.personal.total?0:1;
+    state.mode=state.boot.default_mode || 'personal';
+    $('#modeInput').value=state.mode;
+    $('#modeInput').options[0].disabled=!state.boot.modes?.includes('ease');
+    $('#modeInput').onchange();
+    $('#relationMethod').hidden=!state.boot.modes?.includes('ease');
+    $('#relationMethod').onchange=()=>exploreMovie(state.seed,true,true);
     state.beta=state.boot.default_beta;
     $('#betaInput').value=state.beta;
     $('#betaValue').textContent=number(state.beta);
@@ -350,7 +371,7 @@ $('#railNext').onclick=()=>$('#filmRail').scrollBy({left:500,behavior:'smooth'})
 $('#openTune').onclick=()=>modal('tuneDialog');
 $('#modeInput').onchange=()=>{
   $('#betaField').hidden=$('#modeInput').value!=='personal';
-  $('#modeHelp').textContent=$('#modeInput').value==='penalty'?`使用验证集选出的惩罚系数 γ = ${state.boot.default_gamma}。系数为零时，与仅口味匹配结果一致。`:'排序会变化，个人预测评分保持原来的计算方式。';
+  $('#modeHelp').textContent=$('#modeInput').value==='ease'?'根据你打过四星及以上的电影排序。星级由独立模型预测。':$('#modeInput').value==='penalty'?`使用验证集选出的惩罚系数 γ = ${state.boot.default_gamma}。系数为零时，与仅口味匹配结果一致。`:'排序会变化，个人预测评分保持原来的计算方式。';
 };
 $('#betaInput').oninput=event=>$('#betaValue').textContent=number(event.target.value);
 $('#tuneForm').onsubmit=event=>{
@@ -363,7 +384,15 @@ $('#profileForm').onsubmit=async event=>{
   $('#profileDialog').close();state.detailRequest++;
   await view(state.view);
 };
-$('#searchInput').oninput=()=>{clearTimeout(searchTimer);state.searchRequest++;searchTimer=setTimeout(search,180);};
+const searchInput = $('#searchInput');
+function queueSearch() {
+  clearTimeout(searchTimer);
+  state.searchRequest++;
+  searchTimer = setTimeout(search, 180);
+}
+searchInput.addEventListener('compositionstart', () => { clearTimeout(searchTimer); state.searchRequest++; });
+searchInput.addEventListener('compositionend', queueSearch);
+searchInput.oninput = event => { if (!event.isComposing) queueSearch(); };
 $('#historyFilter').oninput=()=>{state.historyLimit=36;renderHistory();};
 $('#historyOrder').onchange=renderHistory;
 $('#moreHistory').onclick=()=>{state.historyLimit+=36;renderHistory();};

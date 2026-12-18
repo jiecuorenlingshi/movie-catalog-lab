@@ -1195,5 +1195,61 @@
       115,
       68
     ]
+  },
+  "24": {
+    "title_zh": "红番区",
+    "source_page": "https://en.wikipedia.org/wiki/Rumble_in_the_Bronx",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/6/6e/Rumble-in-the-Bronx-poster.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/24.jpg"
+  },
+  "45": {
+    "title_zh": "饮食男女",
+    "source_page": "https://en.wikipedia.org/wiki/Eat_Drink_Man_Woman",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/b/b4/Eat_Drink_Man_Woman.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/45.jpg"
+  },
+  "128": {
+    "title_zh": "警察故事3：超级警察",
+    "source_page": "https://en.wikipedia.org/wiki/Police_Story_3:_Supercop",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/5/5a/Policestory_poster.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/128.jpg"
+  },
+  "921": {
+    "title_zh": "霸王别姬",
+    "source_page": "https://en.wikipedia.org/wiki/Farewell_My_Concubine_(film)",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/c/c5/Farewell_My_Concubine_poster.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/921.jpg"
+  },
+  "957": {
+    "title_zh": "推手",
+    "source_page": "https://en.wikipedia.org/wiki/Pushing_Hands_(film)",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/b/bf/Pushing_hand.JPG",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/957.jpg"
+  },
+  "958": {
+    "title_zh": "活着",
+    "source_page": "https://en.wikipedia.org/wiki/To_Live_(1994_film)",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/e/ef/To_Live_Poster.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/958.jpg"
+  },
+  "1129": {
+    "title_zh": "重庆森林",
+    "source_page": "https://en.wikipedia.org/wiki/Chungking_Express",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/c/c0/Chungking_Express.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/1129.jpg"
+  },
+  "1418": {
+    "title_zh": "喜福会",
+    "source_page": "https://en.wikipedia.org/wiki/The_Joy_Luck_Club_(film)",
+    "image_url": "https://upload.wikimedia.org/wikipedia/en/1/19/The_Joy_Luck_Club_%28film%29.jpg",
+    "image_credit": "Wikipedia / Wikimedia; original poster rights belong to their respective owners.",
+    "poster": "/assets/1418.jpg"
   }
 }

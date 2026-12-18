@@ -243,7 +243,7 @@ class FilmMatcher:
         self.films = {m["id"]: m for m in films}
         self.index = defaultdict(set)
         for movie in films:
-            for alias in title_keys(movie["title"], movie["english_title"], movie["original_title"]):
+            for alias in title_keys(movie["title"], movie["english_title"], movie["original_title"], *movie.get("aliases", [])):
                 self.index[alias].add(movie["id"])
         self.known = {r["douban_id"]: r["movie_id"] for r in saved if r["douban_id"] and r["movie_id"]}
 

@@ -1,0 +1,11 @@
+{
+  "sha256": "46dc2d03a4ad8a4fe6496a49f9c9112e66e0cae727a9399df71ee9fed570e45b",
+  "rows": 100000,
+  "seed": 42,
+  "subset_counts": {
+    "train": 69572,
+    "test": 15851,
+    "valid": 14577
+  },
+  "protocol": "per-user random 70/15/15, static observed-feedback evaluation"
+}

@@ -189,16 +189,14 @@ class Accounts:
         if not isinstance(code, str): return False
         normalized = re.sub(r"[^0-9A-Z]", "", code.upper())
         if len(normalized) != 10: return False
-        digest_value = hashlib.sha256(normalized.encode()).hexdigest()
+        # Support codes issued by both upstream and the earlier T2 build.
+        candidates = [digest(normalized), digest(account_id + normalized)]
         with self.engine.begin() as conn:
-            row = conn.execute(select(recovery_codes.c.code_hash).where(
-                recovery_codes.c.code_hash == digest_value,
+            result = conn.execute(update(recovery_codes).where(
                 recovery_codes.c.account_id == account_id,
-                recovery_codes.c.used_at.is_(None))).first()
-            if not row: return False
-            conn.execute(update(recovery_codes).where(recovery_codes.c.code_hash == digest_value)
-                         .values(used_at=time.time()))
-        return True
+                recovery_codes.c.code_hash.in_(candidates),
+                recovery_codes.c.used_at.is_(None)).values(used_at=time.time()))
+            return result.rowcount == 1
 
     def enable_totp(self, account, code, ip=None):
         with self.engine.connect() as conn:

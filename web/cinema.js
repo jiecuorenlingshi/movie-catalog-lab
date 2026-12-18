@@ -71,10 +71,10 @@ function renderFavorites() {
   let items=cinemaUI.favorites.filter(m=>`${m.title} ${m.original_title}`.toLowerCase().includes(query));
   if(order==='title')items.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
   if(order==='year')items.sort((a,b)=>Number(b.year)-Number(a.year));
-  $('#favoritesSummary').textContent=`${cinemaUI.favorites.length} 部珍藏 · 选择一部，让相似的故事从它周围展开。`;
+  $('#favoritesSummary').textContent=`${cinemaUI.favorites.length}  部喜欢的电影`;
   $('#favoritesGrid').innerHTML=items.map(m=>{
     rememberMovie(m);
-    return `<article class="saved-card" data-favorite-id="${m.id}"><button class="saved-cover" data-explore="${m.id}" aria-label="从《${esc(m.title)}》开始漫游">${poster(m)}<span class="saved-explore">${icon('compass')}从这部出发</span></button><div class="saved-body"><h2>${esc(m.title)}</h2><p>${m.year} · ${esc(m.genres.slice(0,2).join(' / '))}</p><div class="saved-bottom"><button class="text-link" data-movie="${m.id}">电影详情</button><div class="card-tools">${watchButton(m)}${likeButton(m)}</div></div></div></article>`;
+    return `<article class="saved-card" data-favorite-id="${m.id}"><button class="saved-cover" data-explore="${m.id}" aria-label="从《${esc(m.title)}》开始漫游">${poster(m)}<span class="saved-explore">${icon('compass')}查看相似电影</span></button><div class="saved-body"><h2>${esc(m.title)}</h2><p>${m.year} · ${esc(m.genres.slice(0,2).join(' / '))}</p><div class="saved-bottom"><button class="text-link" data-movie="${m.id}">电影详情</button><div class="card-tools">${watchButton(m)}${likeButton(m)}</div></div></div></article>`;
   }).join('') || empty(cinemaUI.favorites.length?'没有找到这部电影':'把心动的电影，留在这里。',cinemaUI.favorites.length?'试试其他片名。':'在海报上点一下心形按钮，就能从这里继续探索。');
 }
 function decorateMovieActions(m) {
@@ -84,7 +84,7 @@ function decorateMovieActions(m) {
 function showWatch(id) {
   const m=cinemaUI.movies.get(id);if(!m)return;
   const direct=m.watch?.direct||[],search=m.watch?.search||[];
-  $('#watchContent').innerHTML=`<p class="eyebrow">WHERE THE STORY PLAYS</p><h2>${esc(m.title)}</h2><p class="original-title">${esc(m.original_title)}</p><div class="watch-links">${direct.map(e=>`<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${icon('play')}<span>前往${esc(e.platform)}<small>影片观看页 · 核对于 ${esc(e.checked_at)}</small></span>↗</a>`).join('')}</div><p class="fine-print">${esc(m.watch?.note||'暂未收录观看页')}</p><p class="watch-search-label">按片名和年份查找</p><div class="watch-links search-links">${search.map(e=>`<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${icon('search')}<span>${esc(e.platform)}搜索<small>搜索结果，不代表已有正片</small></span>↗</a>`).join('')}</div>`;
+  $('#watchContent').innerHTML=`<h2>${esc(m.title)}</h2><p class="original-title">${esc(m.original_title)}</p><div class="watch-links">${direct.map(e=>`<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${icon('play')}<span>前往${esc(e.platform)}<small>影片观看页 · 核对于 ${esc(e.checked_at)}</small></span>↗</a>`).join('')}</div><p class="fine-print">${esc(m.watch?.note||'暂未收录观看页')}</p><p class="watch-search-label">按片名和年份查找</p><div class="watch-links search-links">${search.map(e=>`<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${icon('search')}<span>${esc(e.platform)}搜索<small>搜索结果，不代表已有正片</small></span>↗</a>`).join('')}</div>`;
   modal('watchDialog');
 }
 
@@ -101,7 +101,7 @@ function renderCoverflow(items) {
 function publishCoverflow() {
   const items=cinemaUI.flowItems,current=cinemaUI.flowIndex,m=items[current];if(!m)return;
   $('#flowPosition').textContent=`${String(current+1).padStart(2,'0')} / ${String(items.length).padStart(2,'0')}`;
-  $('#flowCaption').innerHTML=`<p class="eyebrow">A FILM THAT FINDS YOU</p><h2>${esc(m.title)}</h2><p>${esc(m.english_title)} <span>·</span> ${m.year}</p><div><button class="primary" data-explore="${m.id}">${icon('compass')}从这部出发</button><button class="text-link" data-movie="${m.id}">为什么合拍 ${icon('arrowRight')}</button></div><small>左右切换电影 · 点击中央海报，进入自由漫游</small>`;
+  $('#flowCaption').innerHTML=`<h2>${esc(m.title)}</h2><p>${esc(m.english_title)} <span>·</span> ${m.year}</p><div><button class="primary" data-explore="${m.id}">${icon('compass')}查看相似电影</button><button class="text-link" data-movie="${m.id}">电影详情 ${icon('arrowRight')}</button></div><small>左右切换电影 · 点击中央海报，进入自由漫游</small>`;
   if(state.view==='discover')ambient(m);
 }
 
@@ -244,7 +244,7 @@ async function exploreMovie(id,reset=false,back=false) {
     $('#similarContent').innerHTML='<div class="space-loading">正在展开电影空间…</div>';
   }else $('#spaceViewport').setAttribute('aria-busy','true');
   try {
-    const data=await api(`similar?id=${id}&user=${user}`);
+    const data=await api(`similar?id=${id}&user=${user}&method=${$("#relationMethod").value}`);
     if(ticket!==cinemaUI.exploreTicket||user!==state.user||state.view!=='similar')return;
     cinemaUI.entering=true;
     cinemaUI.camera?.pause();
@@ -265,7 +265,7 @@ async function exploreMovie(id,reset=false,back=false) {
     const films=[data.seed,...data.items.filter(m=>m.id!==data.seed.id)];
     $('#spaceWorld').innerHTML=films.map((m,i)=>{
       rememberMovie(m);const {x,y}=CinemaMotion.spaceSlot(i,cinemaUI.spaceLayout);
-      return `<article class="space-card ${i===0?'is-seed':''}" data-space-movie="${m.id}" data-seed="${i===0}" data-x="${x}" data-y="${y}" style="--x:${x}px;--y:${y}px"><button class="space-cover" data-space-explore="${m.id}" aria-label="将《${esc(m.title)}》移到中心">${poster(m,true)}<span class="space-card-hint">${icon('compass')}<span>点击移到中心</span></span></button><div class="space-card-body"><h2>${esc(m.title)}</h2><p>${esc(m.english_title)}</p><small>${m.year} · ${esc(m.genres.slice(0,2).join(' / '))}</small><div class="space-card-bottom"><span>${i===0?'这次漫游的起点':`相似度 ${number(m.similarity,3)}`}<small>${i?'共同评分 '+m.common_users+' 人 · ':''}<button class="space-detail" data-movie="${m.id}">电影详情 ↗</button></small></span><div class="card-tools">${watchButton(m)}${likeButton(m)}</div></div></div></article>`;
+      return `<article class="space-card ${i===0?'is-seed':''}" data-space-movie="${m.id}" data-seed="${i===0}" data-x="${x}" data-y="${y}" style="--x:${x}px;--y:${y}px"><button class="space-cover" data-space-explore="${m.id}" aria-label="将《${esc(m.title)}》移到中心">${poster(m,true)}<span class="space-card-hint">${icon('compass')}<span>点击移到中心</span></span></button><div class="space-card-body"><h2>${esc(m.title)}</h2><p>${esc(m.english_title)}</p><small>${m.year} · ${esc(m.genres.slice(0,2).join(' / '))}</small><div class="space-card-bottom"><span>${i===0?'当前影片':data.method==="ease"?`关联权重 ${number(m.weight,4)}`:`相似度 ${number(m.similarity,3)}`}<small>${i&&data.method!=='ease'?'共同评分 '+m.common_users+' 人 · ':''}<button class="space-detail" data-movie="${m.id}">电影详情 ↗</button></small></span><div class="card-tools">${watchButton(m)}${likeButton(m)}</div></div></div></article>`;
     }).join('');
     $('.space-status').textContent=data.items.length?`${data.items.length} 部相似影片 · 根据共同评分建立联系`:'当前没有达到共同评分阈值的相似影片，可以换一部继续探索。';
     $('.space-trail').innerHTML=cinemaUI.trail.slice(-5).map((m,i,arr)=>`<button data-trail="${m.id}" ${i===arr.length-1?'aria-current="step"':''}>${esc(m.title)}</button>${i<arr.length-1?'<span> / </span>':''}`).join('');
@@ -338,7 +338,7 @@ function createSpaceCamera(vp) {
     }
     card.hint.textContent=centered?'再点一下，展开相似影片':'点击移到中心';
     card.cover.setAttribute('aria-label',centered?`以《${cinemaUI.movies.get(card.id).title}》为起点，展开相似影片`:`将《${cinemaUI.movies.get(card.id).title}》移到中心`);
-    $('.space-heading .eyebrow').textContent=centered?'再点一下 · 展开相似影片':'镜头中的电影';
+
   }
   function paint(){
     world.style.transform=`translate3d(${s.x.toFixed(3)}px, ${s.y.toFixed(3)}px, 0) scale(${s.z.toFixed(5)})`;

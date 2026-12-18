@@ -20,7 +20,7 @@ def main():
     run.add_argument("--full", action="store_true", help="使用 27 组邻域参数；默认初版 5 组")
     run.add_argument("--skip-benchmarks", action="store_true")
     run.add_argument("--skip-robustness", action="store_true")
-    commands.add_parser("benchmark", help="独立运行两种存储结构对比")
+    commands.add_parser("benchmark", help="独立运行四种存储结构对比")
     commands.add_parser("schema", help="导出同一套 PostgreSQL 建表 SQL")
     tags = commands.add_parser("import-tags", help="导入该来源的完整标签快照（替换同来源的旧标签）")
     tags.add_argument("file", help="UTF-8 的 CSV 或 JSON 记录数组")

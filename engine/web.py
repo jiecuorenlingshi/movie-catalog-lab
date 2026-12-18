@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import secrets
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +37,7 @@ from .ranking import BIN_NAMES, distribution, rerank
 from .store import Store
 from .watch import load_sources, watch_options
 from .security import LocalHTTPServer, RequestBudget, strict_json, lan_addresses
+from . import ease
 from .auth import Accounts, ScopedStore, AuthError, COOKIE, SESSION_SECONDS
 
 WEB = ROOT / "web"
@@ -77,6 +79,7 @@ class Cinema:
         self.genres = {int(i): [GENRES.get(lookup[g], lookup[g]) for g in group.genre_id]
                        for i, group in self.dataset.movie_genres.groupby("movie_id")}
         self.art = {}
+        self.film_details = {}
         self.watch_sources = load_sources(WEB / "assets" / "watch-sources.json")
         self.watch_signature = None
         self.asset_signature = None
@@ -109,16 +112,28 @@ class Cinema:
         if watch_signature != self.watch_signature:
             self.watch_sources = load_sources(watch_file)
             self.watch_signature = watch_signature
-        asset_file = WEB / "assets" / "posters.json"
-        asset_signature = asset_file.stat().st_mtime_ns if asset_file.exists() else None
+        assets = WEB / "assets"
+        asset_files = [assets / "posters.json", assets / "film-details.json"]
+        asset_signature = tuple(path.stat().st_mtime_ns if path.exists() else None for path in asset_files)
         if asset_signature != self.asset_signature:
-            self.art = json.loads(asset_file.read_text(encoding="utf-8"))
+            self.art, self.film_details = (
+                json.loads(path.read_text(encoding="utf-8")) if stamp is not None else {}
+                for path, stamp in zip(asset_files, asset_signature)
+            )
             self.asset_signature = asset_signature
         path = ARTIFACTS / "latest.json"
         signature = path.stat().st_mtime_ns
         if signature != self.manifest_signature:
             manifest = json.loads(path.read_text(encoding="utf-8"))
             model = ItemKNN.load(ROOT / manifest["model_path"])
+            self.ease = None
+            if manifest.get("ranking_model"):
+                try:
+                    self.ease = ease.load(self.store, manifest["ranking_model"], model.ratings,
+                                          manifest["clean_data_sha256"])
+                except (OSError, ValueError, KeyError) as exc:
+                    import logging
+                    logging.warning("EASE 不可用，恢复原排序: %s", exc)
             self.manifest, self.model = manifest, model
             self.out = ROOT / manifest["output_dir"]
             self.manifest_signature = signature
@@ -224,12 +239,20 @@ class Cinema:
         title = re.sub(r"\s*\(\d{4}\)$", "", original)
         title = re.sub(r"^(.*), (The|A|An)$", r"\2 \1", title)
         art = self.art.get(str(movie_id), {})
+        details = self.film_details.get(str(movie_id), {})
+        poster = f"/assets/{movie_id}.jpg" if art.get("image_url") else art.get("poster")
+        if poster and not (WEB / poster.lstrip("/")).is_file():
+            poster = None
+        ambient = art.get("ambient")
+        if ambient and not (WEB / ambient.lstrip("/")).is_file():
+            ambient = None
         i = movie_id - 1
         count = int(self.model.counts[i])
-        result = {"id": movie_id, "title": art.get("title_zh", title), "original_title": original,
+        result = {"id": movie_id, "title": details.get("title_zh", art.get("title_zh", title)), "original_title": original,
                   "english_title": title, "year": match.group(1) if match else "", "genres": self.genres.get(movie_id, []),
-                  "poster": art.get("poster"), "poster_source": art.get("source_page") if art.get("poster") else None,
-                  "ambient": art.get("ambient"), "ambient_tone": art.get("ambient_tone"),
+                  "poster": poster, "poster_source": art.get("source_page") if poster else None,
+                  "aliases": details.get("aliases", []),
+                  "ambient": ambient, "ambient_tone": art.get("ambient_tone") if ambient else None,
                   "average": float(self.model.ratings[:, i].sum() / count) if count else None,
                   "rating_count": count, "popularity": BIN_NAMES[int(self.model.bins[i])]}
         if user_id is not None:
@@ -263,15 +286,28 @@ class Cinema:
                 "favorite_ids": [r["movie_id"] for r in self.store.favorites()],
                 "users": [{"id": 0, "ratings": personal["rated"], "label": "我的观影档案"}] + [{"id": i + 1, "ratings": int((r > 0).sum())}
                  for i, r in enumerate(self.model.ratings)], "genres": sorted(set(GENRES.values())),
+                "default_mode": "ease" if self.ease is not None else "personal",
+                "modes": (["ease"] if self.ease is not None else []) + ["personal","taste","penalty"],
                 "default_beta": self.manifest["parameters"]["beta"],
                 "default_gamma": self.manifest["parameters"]["gamma"],
                 "version": self.manifest["study_id"], "stale": self.store.run_stale(self.manifest["serving_run_id"]),
                 "training": self.job_status()}
 
+    def ease_result(self, user, allowed=None):
+        if user == 0:
+            p = self.personal()
+            ratings, seen = p.ratings, p.seen
+        else:
+            history = self.store.user_history(user)
+            ratings = np.zeros(len(self.model.counts))
+            ratings[history.movie_id.to_numpy(int)-1] = history.rating
+            seen = ratings > 0
+        return ease.rank(self.ease, self.model.counts, ratings, seen, allowed)
+
     def recommendations(self, params):
         user = self.user(params.get("user", "1"))
-        mode = params.get("mode", "personal")
-        if mode not in {"personal", "taste", "penalty"}:
+        mode = params.get("mode", "ease" if self.ease is not None and "beta" not in params else "personal")
+        if mode not in {"personal", "taste", "penalty"} and not (mode == "ease" and self.ease is not None):
             raise ValueError("未知推荐方式")
         beta = float(params.get("beta", self.manifest["parameters"]["beta"]))
         if not np.isfinite(beta) or not 0 <= beta <= .5:
@@ -289,9 +325,18 @@ class Cinema:
             seen = (self.model.ratings[user - 1] > 0).copy()
             seen[history.movie_id.to_numpy(int) - 1] = True
             profile = self.model.profiles[user - 1]
-        items = rerank(self.predictions(user), seen, self.model.counts, self.model.bins, profile,
-                       k=k, beta=beta if mode == "personal" else 0,
-                       gamma=self.manifest["parameters"]["gamma"] if mode == "penalty" else 0, allowed=allowed)
+        ranking_model, fallback_reason = mode, None
+        if mode == "ease":
+            result = self.ease_result(user, allowed)
+            order, scores, sources, fallback = result
+            ranking_model = "Popularity" if fallback else "EASE"
+            if fallback:
+                fallback_reason = "还没有四星及以上评分" if not len(sources) else "当前候选没有正向关联"
+            items = [dict(movie_id=int(i)+1, rank=j) for j,i in enumerate(order[:k],1)]
+        else:
+            items = rerank(self.predictions(user), seen, self.model.counts, self.model.bins, profile,
+                           k=k, beta=beta if mode == "personal" else 0,
+                           gamma=self.manifest["parameters"]["gamma"] if mode == "penalty" else 0, allowed=allowed)
         selected = []
         for item in items:
             film = self.film(item["movie_id"], user)
@@ -299,16 +344,30 @@ class Cinema:
             film.update(rank=item["rank"], neighbors=why["neighbor_count"], fallback=why["fallback"])
             if user == 0:
                 film["content_count"] = why["content_count"]
+            if mode == "ease":
+                film.update(ranking_model=ranking_model, ranking_score=float(scores[item["movie_id"]-1]),
+                            prediction_model="PersonalTaste" if user==0 else "Bias-ItemKNN",
+                            fallback_reason=fallback_reason, version=self.manifest["ranking_model"]["run_id"])
             selected.append(film)
         return {"user": user, "items": selected, "profile": profile.tolist(),
                 "distribution": distribution([i["id"] - 1 for i in selected], self.model.bins).tolist(),
                 "history_count": len(history), "stale": user != 0 and self.store.run_stale(self.manifest["serving_run_id"]),
                 "personal": self.personal().summary() if user == 0 else None,
+                "ranking_model": ranking_model, "fallback_reason": fallback_reason,
                 "mode": mode, "beta": beta, "gamma": self.manifest["parameters"]["gamma"]}
 
-    def detail(self, movie_id, user):
+    def detail(self, movie_id, user, mode=None, genre=""):
         movie_id, user = self.movie_id(movie_id), self.user(user)
         film = self.film(movie_id, user)
+        details = self.film_details.get(str(movie_id), {})
+        if self.ease is not None and mode in (None,"ease"):
+            allowed = np.array([genre in self.genres.get(i+1,[]) for i in range(len(self.ease))]) if genre else None
+            why = ease.reason(self.ease, self.ease_result(user,allowed), movie_id-1)
+            for term in why["contributions"]:
+                term["title"] = self.film(term["movie_id"])["title"]
+            film["rank_explanation"] = why
+        film["synopsis"] = details.get("synopsis")
+        film["synopsis_source"] = details.get("source_page") if film["synopsis"] else None
         film["tags"] = self.store.movie_tags(movie_id)
         for tag in film["tags"]:
             if tag["category"] == "genre":
@@ -326,8 +385,14 @@ class Cinema:
                 "own_rating": int(current.iloc[0].rating) if len(current) else None,
                 "stale": self.store.run_stale(self.manifest["serving_run_id"])}
 
-    def similar(self, movie_id, user):
+    def similar(self, movie_id, user, method="knn"):
         movie_id, user = self.movie_id(movie_id), self.user(user)
+        if method == "ease" and self.ease is not None:
+            rows = ease.related(self.store, self.manifest["ranking_model"]["run_id"], movie_id)
+            return {"seed": self.film(movie_id,user), "method": method,
+                    "items": [dict(self.film(i,user), weight=w) for i,w in rows]}
+        if method != "knn":
+            raise ValueError("关联方式不可用")
         frame = self.store.similar_movies(self.manifest["serving_run_id"], movie_id, limit=20)
         items = []
         for row in frame.itertuples():
@@ -337,11 +402,27 @@ class Cinema:
         return {"seed": self.film(movie_id, user), "items": items}
 
     def catalog(self, query, limit=60):
-        terms = query.strip().casefold()
-        movies = [self.film(i) for i in self.films]
-        if terms:
-            movies = [m for m in movies if terms in (m["title"] + " " + m["original_title"]).casefold()]
-        movies.sort(key=lambda m: (-m["rating_count"], m["id"]))
+        def compact(value):
+            return "".join(c for c in unicodedata.normalize("NFKC", value).casefold() if c.isalnum())
+
+        term = compact(query)
+        matches = []
+        for movie_id in self.films:
+            movie = self.film(movie_id)
+            rank = 0
+            if term:
+                titles = [movie["title"], movie["english_title"], movie["original_title"], *movie["aliases"]]
+                names = {compact(title) for title in titles}
+                if movie["year"]:
+                    names.update(compact(f"{title} {movie['year']}") for title in titles)
+                if term not in names:
+                    if not any(term in name for name in names):
+                        continue
+                    rank = 1
+            elif query.strip():
+                continue
+            matches.append((rank, -movie["rating_count"], movie_id, movie))
+        movies = [movie for _, _, _, movie in sorted(matches)]
         return {"items": movies[:limit], "total": len(movies)}
 
     def history(self, user):
@@ -402,12 +483,19 @@ class Cinema:
                             ("stability.csv", "移除约 5% 训练评分后的稳定性")]:
             if (self.out / name).exists():
                 tables.append({"title": title, "rows": records(pd.read_csv(self.out / name))})
+        review = self.out / "review_v2" / "summary.csv"
+        if review.exists():
+            cols = ["model","ndcg@10","recall@10","hr@10","jaccard","rbo","has_one","key_fell","random_fell"]
+            tables.append({"title":"含 EASE 的留出测试 · 排序、稳定性与解释", "rows":records(pd.read_csv(review)[cols])})
         path = self.out / "structure_benchmark.csv"
         if path.exists():
             frame = pd.read_csv(path)
-            columns = ["density", "build_ms", "memory_mib", "lookup_median_us", "common_users_median_us", "update_median_us"]
+            columns = ["density", "build_ms", "memory_mib", "lookup_median_us", "user_scan_median_us", "common_cosine_median_us", "common_users_median_us", "update_median_us"]
+            optional = ["common_movies_median_us", "user_cosine_median_us", "movie_top10_ms",
+                        "user_top10_ms", "overwrite_median_us", "insert_median_us"]
+            columns.extend(key for key in optional if key in frame)
             frame = frame.groupby(["case", "level", "structure"], as_index=False)[columns].median()
-            tables.append({"title": "两种存储结构：相同条件下的中位数", "rows": records(frame)})
+            tables.append({"title": f"评分关系存储实验（{frame.structure.nunique()} 种结构，各组中位数）", "rows": records(frame)})
         extras = {}
         for name in ["database_benchmark.json", "paired_bootstrap.json", "explanation_audit.json"]:
             if (self.out / name).exists():
@@ -479,9 +567,12 @@ class CinemaHandler(BaseHTTPRequestHandler):
                     elif path == "/api/recommendations":
                         result = app.recommendations(params)
                     elif path == "/api/movie":
-                        result = app.detail(params.get("id", "1"), params.get("user", "1"))
+                        result = app.detail(params.get("id", "1"), params.get("user", "1"), params.get("mode"), params.get("genre",""))
+                    elif path == "/api/peers":
+                        from .peers import lookup
+                        result = lookup(app, params.get("user", "0"))
                     elif path == "/api/similar":
-                        result = app.similar(params.get("id", "483"), params.get("user", "1"))
+                        result = app.similar(params.get("id", "483"), params.get("user", "1"), params.get("method","knn"))
                     elif path == "/api/catalog":
                         result = app.catalog(params.get("q", ""), integer(params.get("limit", 60), "查询数量", 1, 1682))
                     elif path == "/api/history":

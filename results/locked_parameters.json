@@ -1,0 +1,37 @@
+{
+  "itemknn": {
+    "calibrated": true,
+    "neighbors": 80,
+    "saved_neighbors": 100,
+    "shrinkage": 50.0,
+    "min_common": 3,
+    "bias_regularization": 20.0,
+    "bias_iterations": 15,
+    "correction_regularization": 1.0,
+    "mf_dimensions": 32,
+    "mf_epochs": 35,
+    "mf_lr": 0.008,
+    "mf_reg": 0.05,
+    "seed": 42
+  },
+  "beta": 0.3,
+  "gamma": 0.0,
+  "mf": {
+    "calibrated": true,
+    "neighbors": 80,
+    "saved_neighbors": 100,
+    "shrinkage": 50.0,
+    "min_common": 3,
+    "bias_regularization": 20.0,
+    "bias_iterations": 15,
+    "correction_regularization": 1.0,
+    "mf_dimensions": 32,
+    "mf_epochs": 35,
+    "mf_lr": 0.008,
+    "mf_reg": 0.05,
+    "seed": 42
+  },
+  "selection_rule": "validation calibration minimum with NDCG@10 >= 97% of C; test labels unused",
+  "grid": "initial5",
+  "seed": 42
+}

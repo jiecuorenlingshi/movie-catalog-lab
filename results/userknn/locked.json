@@ -1,0 +1,18 @@
+{
+  "U": {
+    "similarity": "pearson",
+    "neighbors": 10,
+    "min_common": 5,
+    "shrinkage": 0,
+    "bias_regularization": 20,
+    "correction": 0
+  },
+  "V": {
+    "similarity": "residual",
+    "neighbors": 80,
+    "min_common": 10,
+    "shrinkage": 10,
+    "bias_regularization": 30,
+    "correction": 5
+  }
+}

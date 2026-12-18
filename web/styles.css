@@ -18,3 +18,22 @@ dialog{color:var(--ink);border:1px solid #ffffff1f;background:rgba(29,34,33,.97)
 
 .code-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0;margin:8px 0;list-style:none}
 .code-list code{font:600 13px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.06em}
+
+.movie-synopsis { margin: 1.15rem 0; }
+.movie-synopsis h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.movie-synopsis p { margin: 0; line-height: 1.75; }
+.movie-synopsis .source-link { display: inline-block; margin-top: .35rem; }
+
+.peer-layout {display:grid;grid-template-columns:minmax(285px,1fr) 2.2fr;gap:3vw;padding-bottom:60px}
+.peer-layout h2 {font-size:19px}
+.peer-layout p,.peer-pair {color:var(--muted);font-size:13px;line-height:1.65;margin:8px 0 16px}
+.peer-row {border-top:1px solid #ffffff20;padding:15px 0;font-size:14px}
+.peer-layout summary {cursor:pointer;color:var(--ink)}
+.peer-row summary span {display:block;margin:6px 0 0 16px;color:var(--muted)}
+.peer-pair {display:grid;grid-template-columns:1fr 38px 38px;width:100%;text-align:left;margin:8px 0}
+button.peer-pair:hover,.peer-film summary:hover {color:var(--ink);text-decoration:underline}
+.peer-picks {display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:26px 18px}
+.peer-film button {width:100%;text-align:left}
+.peer-film h3 {font-size:16px;margin:10px 0 0}
+.peer-film summary {font-size:13px}
+@media(max-width:800px){.peer-layout{grid-template-columns:1fr}.nav-pill{overflow-x:auto;justify-content:flex-start}.nav-pill button{padding-inline:6px}.peer-picks{grid-template-columns:repeat(2,minmax(0,1fr))}}

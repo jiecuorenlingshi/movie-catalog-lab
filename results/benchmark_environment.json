@@ -1,0 +1,9 @@
+{
+  "python": "3.13.15",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "numpy": "2.5.5",
+  "repeats": 3,
+  "timing": "per-operation perf_counter_ns, microseconds; includes equal materialized-return overhead",
+  "memory": "Dense: owned ndarray buffers; other stores: recursively counted containers and array buffers, shared objects once. Not process RSS.",
+  "model_retraining_included_in_update": false
+}

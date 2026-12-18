@@ -173,9 +173,11 @@ def run_pipeline(seed=42, full=False, benchmarks=True, robustness=True, progress
         pd.DataFrame(stability_rows).to_csv(out / "stability.csv", index=False)
 
     if benchmarks:
-        progress("在相同评分和操作序列下，对比矩阵与双向哈希邻接表")
+        progress("在相同评分和操作序列下，比较四种评分关系存储结构")
         benchmark = run_benchmarks(data)
         benchmark.to_csv(out / "structure_benchmark.csv", index=False, encoding="utf-8-sig")
+        for name in ("structure_summary.csv", "benchmark_environment.json"):
+            (out / name).write_bytes((ARTIFACTS / name).read_bytes())
         from .db_benchmark import database_benchmark
         write_json(out / "database_benchmark.json", database_benchmark(data.ratings))
 
@@ -208,6 +210,10 @@ def run_pipeline(seed=42, full=False, benchmarks=True, robustness=True, progress
     manifest = {"study_id": study, "output_dir": str(out.relative_to(ROOT)), "model_path": str(serving_path.relative_to(ROOT)),
                 "serving_run_id": serving_id, "test_run_ids": test_runs, "parameters": locked,
                 "clean_data_sha256": digest, "database_backend": store.engine.dialect.name, "created_at": datetime.now(timezone.utc).isoformat()}
+    from .ease import build
+    manifest["ranking_model"] = build(store, manifest)
+    from .peers import publish
+    publish(store, manifest)
     write_json(out / "manifest.json", manifest)
     # Latest pointer is published only after all requested stages succeeded.
     temporary = ARTIFACTS / "latest.part.json"

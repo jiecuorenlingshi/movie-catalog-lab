@@ -1,0 +1,11 @@
+{
+  "source_rows": 100000,
+  "clean_rows": 100000,
+  "invalid_rows": 0,
+  "duplicates_removed": 0,
+  "users": 943,
+  "movies": 1682,
+  "missing_release_dates": 1,
+  "density": 0.06304669364224531,
+  "clean_sha256": "46dc2d03a4ad8a4fe6496a49f9c9112e66e0cae727a9399df71ee9fed570e45b"
+}

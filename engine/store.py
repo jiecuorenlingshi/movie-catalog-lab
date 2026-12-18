@@ -87,6 +87,23 @@ movie_similarities = Table("movie_similarities", metadata,
                            UniqueConstraint("run_id", "movie_id", "neighbor_rank"))
 Index("idx_similarity_lookup", movie_similarities.c.run_id, movie_similarities.c.movie_id,
       movie_similarities.c.similarity.desc(), movie_similarities.c.neighbor_id)
+user_similarities = Table("user_similarities", metadata,
+    Column("run_id", ForeignKey("model_runs.run_id"), primary_key=True),
+    Column("user_id", ForeignKey("users.user_id"), primary_key=True),
+    Column("neighbor_id", ForeignKey("users.user_id"), primary_key=True),
+    Column("similarity", Float, nullable=False), Column("common_movies", Integer, nullable=False),
+    Column("rank", Integer, nullable=False),
+    UniqueConstraint("run_id", "user_id", "rank"),
+    CheckConstraint("user_id <> neighbor_id AND similarity > 0 AND similarity <= 1 AND common_movies >= 10 AND rank BETWEEN 1 AND 80"))
+
+ease_relations = Table("ease_relations", metadata,
+    Column("run_id", ForeignKey("model_runs.run_id"), primary_key=True),
+    Column("source_movie_id", ForeignKey("movies.movie_id"), primary_key=True),
+    Column("target_movie_id", ForeignKey("movies.movie_id"), primary_key=True),
+    Column("rank", Integer, nullable=False), Column("weight", Float, nullable=False),
+    UniqueConstraint("run_id", "source_movie_id", "rank"),
+    CheckConstraint("source_movie_id <> target_movie_id AND weight > 0 AND rank BETWEEN 1 AND 50"))
+
 recommendation_results = Table("recommendation_results", metadata,
                                Column("run_id", ForeignKey("model_runs.run_id"), primary_key=True),
                                Column("user_id", ForeignKey("users.user_id"), primary_key=True),

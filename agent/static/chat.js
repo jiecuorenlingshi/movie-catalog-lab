@@ -18,7 +18,6 @@ const styleStorageKey = `yingdeng.replyStyle:${location.pathname}`;
 let session = null;
 let selectedModel = "";
 let modelOptions = [];
-let showQwenVariants = false;
 let busy = false;
 let retryAction = null;
 let avatar = "projectionist";
@@ -64,9 +63,7 @@ function userBubble(message) {
   return bubble;
 }
 
-function showWaiting(operation, pending) {
-  const fastQwen = isQwen(pending.model) && pending.thinking_mode === "fast";
-  const stages = [];
+function showWaiting(operation) {
   const title = session.turns.at(-1)?.reply.items?.[operation.rank - 1]?.title;
   const message = operation.message ?? (title
     ? `选择第 ${operation.rank} 部 · ${title}`
@@ -82,48 +79,31 @@ function showWaiting(operation, pending) {
   card.append(status);
   const details = element("details", "thinking-panel");
   const progress = element("p", "thinking-progress", "正在等待模型或查询结果…");
-  const thoughtText = element("p", "thinking-text");
   const summary = element("summary", "", "处理过程");
-  details.append(summary, progress, thoughtText);
+  details.append(summary, progress);
   card.append(details);
   row.append(userBubble(message), assistantMessage(card));
   get("welcome").hidden = true;
   outgoing.append(row);
   card.scrollIntoView({ block: "nearest" });
   const reply = animateReply(card);
-  const thinking = animateStream((text) => {
-    const follow = thoughtText.scrollHeight - thoughtText.scrollTop - thoughtText.clientHeight < 28;
-    thoughtText.textContent = text;
-    if (follow) thoughtText.scrollTop = thoughtText.scrollHeight;
-  });
-  let hasThoughts = false;
-  let newStage = false;
-  let recovery = "";
   return {
     get started() { return reply.started; },
     append: reply.append,
     replace: reply.replace,
     progress(text) {
-      if (fastQwen && stages.at(-1) !== text) stages.push(text);
-      progress.textContent = fastQwen ? stages.join(" → ") : text;
-      if (text.includes("Fast")) recovery = text;
-      newStage = hasThoughts;
+      progress.textContent = text;
     },
     thinking() {
       progress.textContent = "模型正在分析请求…";
     },
     async finish() {
-      await Promise.all([reply.finish(), thinking.finish()]);
-      if (fastQwen && !hasThoughts) {
-        progress.textContent = [...stages, "已完成回复"].join(" → ");
-        return details;
-      }
-      progress.textContent = recovery || "处理完成。";
+      await reply.finish();
+      progress.textContent = "处理完成。";
       return details;
     },
     stop() {
       reply.stop();
-      thinking.stop();
     },
   };
 }
@@ -502,7 +482,7 @@ async function send(operation, saved = null) {
   } else {
     if (operation.message === input.value.trim()) input.value = "";
     activeTurn = { id: pending.id, revision: pending.revision, stopping: false };
-    preview = showWaiting(operation, pending);
+    preview = showWaiting(operation);
   }
   showControls();
   let sync = "";
@@ -565,9 +545,6 @@ get("form").addEventListener("submit", (event) => {
   if (message) send({ op: "chat", message });
 });
 input.addEventListener("input", showControls);
-// Only the two local Ollama variants belong in the parameter-size submenu.
-// The cloud Qwen API is an independent top-level model option.
-const isQwen = (id) => id === "qwen_4b" || id === "qwen_9b";
 
 get("send").addEventListener("click", async (event) => {
   const turn = activeTurn;
@@ -636,42 +613,19 @@ thinkingTrack.addEventListener("pointerup", event => {
 thinkingTrack.addEventListener("pointercancel", () => { draggingMode = null; });
 
 function renderModelMenu() {
-  const variants = modelOptions.filter(({ id }) => isQwen(id));
-  const group = { id: "qwen", label: "Qwen3.5", available: variants.some(({ available }) => available) };
-  const back = { id: "back", label: "返回模型列表", available: true };
-  const models = showQwenVariants ? [back, ...variants] : modelOptions.flatMap((option) => {
-    if (!isQwen(option.id)) return [option];
-    return option === variants[0] ? [group] : [];
-  });
-  modelMenu.replaceChildren(...models.map(({ id, label, available }) => {
-    const navigation = id === "qwen" || id === "back";
+  modelMenu.replaceChildren(...modelOptions.map(({ id, label, available }) => {
     const option = element("button", "model-option");
     option.type = "button";
     option.tabIndex = -1;
     option.dataset.model = id;
-    option.setAttribute("role", navigation ? "menuitem" : "menuitemradio");
+    option.setAttribute("role", "menuitemradio");
     option.setAttribute("aria-disabled", String(!available));
-    if (id === "qwen") option.setAttribute("aria-haspopup", "menu");
-    const check = element("span", navigation ? "model-nav" : "model-check", id === "back" ? "‹" : "");
+    const check = element("span", "model-check");
     check.setAttribute("aria-hidden", "true");
     option.append(check, element("span", "model-option-name", label));
     if (!available) option.append(element("span", "model-unavailable", "未配置"));
-    if (id === "qwen" && available) {
-      const active = variants.find(({ id }) => id === selectedModel);
-      option.append(element("span", "model-variant", active ? active.label.split(" ").at(-1) : "选择参数量"),
-                    element("span", "model-nav", "›"));
-    }
     option.addEventListener("click", () => {
       if (!available || busy) return;
-      if (navigation) {
-        showQwenVariants = id === "qwen";
-        renderModelMenu();
-        const target = showQwenVariants
-          ? modelMenu.querySelector('[aria-checked="true"], [role="menuitemradio"]:not([aria-disabled="true"])')
-          : modelMenu.querySelector('[data-model="qwen"]');
-        target?.focus();
-        return;
-      }
       setModel(id);
       modelMenu.hidePopover();
       modelButton.focus();
@@ -699,10 +653,7 @@ function setModel(id) {
 
 function updateModelSelection() {
   for (const option of modelMenu.children) {
-    if (option.getAttribute("role") === "menuitemradio") {
-      option.setAttribute("aria-checked", String(option.dataset.model === selectedModel));
-    }
-    option.classList.toggle("model-group-current", option.dataset.model === "qwen" && isQwen(selectedModel));
+    option.setAttribute("aria-checked", String(option.dataset.model === selectedModel));
   }
 }
 
@@ -715,27 +666,14 @@ function positionModelMenu() {
 modelMenu.addEventListener("beforetoggle", (event) => {
   modelButton.setAttribute("aria-expanded", String(event.newState === "open"));
   if (event.newState === "open") {
-    showQwenVariants = false;
     renderModelMenu();
     positionModelMenu();
   }
 });
 modelMenu.addEventListener("toggle", (event) => {
   if (event.newState !== "open") return;
-  const focused = modelMenu.querySelector("[aria-checked=true], .model-group-current") || modelMenu.firstElementChild;
+  const focused = modelMenu.querySelector("[aria-checked=true]") || modelMenu.firstElementChild;
   if (!modelMenu.contains(document.activeElement)) focused?.focus();
-});
-modelMenu.addEventListener("keydown", (event) => {
-  if (event.key === "ArrowRight" && document.activeElement.dataset.model === "qwen") {
-    event.preventDefault();
-    document.activeElement.click();
-    return;
-  }
-  if (showQwenVariants && (event.key === "Escape" || event.key === "ArrowLeft")) {
-    event.preventDefault();
-    modelMenu.querySelector('[data-model="back"]').click();
-    return;
-  }
 });
 
 function bindMenuKeyboard(button, menu) {

@@ -150,12 +150,6 @@ dialog::backdrop { background: rgb(12 15 14 / .55); }
 }
 .model-option:focus-visible { outline-offset: -2px; }
 .model-option-name { font-size: 14px; }
-.model-variant { margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.model-nav { min-width: 16px; font-size: 18px; line-height: 1; }
-.model-group-current { background: rgb(255 255 255 / .1); }
-.model-variant { margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.model-nav { min-width: 16px; font-size: 18px; line-height: 1; }
-.model-group-current { background: rgb(255 255 255 / .1); }
 .model-unavailable {
   padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: 11px;
 }

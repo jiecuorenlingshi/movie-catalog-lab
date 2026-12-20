@@ -35,15 +35,10 @@ class Model:
 
 
 @contextmanager
-def service(*, origin="http://localhost:8511", gateway="", deepseek=None, qwen_cloud=None, agnes=None):
-    model = Model()
-    providers = {"terra": model}
-    if deepseek is not None:
-        providers["deepseek"] = deepseek
-    if qwen_cloud is not None:
-        providers["qwen_cloud"] = qwen_cloud
-    if agnes is not None:
-        providers["agnes"] = agnes
+def service(*, origin="http://localhost:8511", gateway="", providers=None):
+    if providers is None:
+        providers = {"deepseek": Model()}
+    model = next(iter(providers.values()), None)
     def history(profile, **filters):
         model.profiles.append(profile)
         return [{"title": "Test Movie", "id": 5, "rating": 4, "private": "PRIVATE"}]
@@ -100,7 +95,7 @@ def test_prefix_static_session_and_retry():
         assert start[1]["turns"] == []
         assert start[1]["revision"] == 0 and start[1]["user_id"] == 1
         assert start[1]["identity"] == "MovieLens 演示用户 #1"
-        assert start[1]["model"] == "terra"
+        assert start[1]["model"] == "deepseek"
         cookie = cookie_from(start[2])
         assert "Path=/agent/; HttpOnly; SameSite=Strict" in start[2]["Set-Cookie"]
         post = chat("查评分")
@@ -127,52 +122,49 @@ def test_reply_style_is_validated_and_forwarded():
         assert invalid[0] == 400 and invalid[1]["code"] == "reply_style"
 
 
-def test_switch_model_preserves_context_and_rejects_unconfigured_ids():
-    deepseek = Model()
+def test_switch_model_preserves_context_and_rejects_removed_ids():
+    deepseek, qwen = Model(), Model()
     deepseek.thinking_modes = ("fast", "medium", "high")
-    qwen_cloud = Model()
-    agnes = Model()
-    with service(deepseek=deepseek, qwen_cloud=qwen_cloud, agnes=agnes) as (port, terra):
+    with service(providers={"qwen_cloud": qwen, "deepseek": deepseek}) as (port, _):
         start = request(port, "/agent/api/session")
         models = start[1]["models"]
-        assert [{key: entry[key] for key in ("id", "label", "available")} for entry in models] == [
-            {"id": "terra", "label": "gpt6.1terra", "available": True},
-            {"id": "deepseek", "label": "deepseek flash", "available": True},
-            {"id": "qwen_cloud", "label": "千问（云端）", "available": True},
-            {"id": "agnes", "label": "agnes3.0flash", "available": True},
-            {"id": "qwen_4b", "label": "Qwen3.5 4B", "available": False},
-            {"id": "qwen_9b", "label": "Qwen3.5 9B（推荐）", "available": False},
+        assert [(m["id"], m["label"], m["available"]) for m in models] == [
+            ("deepseek", "DeepSeek Flash", True), ("qwen_cloud", "千问（云端）", True),
         ]
-        assert not models[0]["thinking_modes"] and models[0]["thinking_note"]
-        assert [mode["id"] for mode in models[1]["thinking_modes"]] == ["fast", "medium", "high"]
+        assert [mode["id"] for mode in models[0]["thinking_modes"]] == ["fast", "medium", "high"]
+        assert not models[1]["thinking_modes"] and models[1]["thinking_note"]
         cookie = cookie_from(start[2])
         path = "/agent/api/turn"
-        first = request(port, path, cookie=cookie, payload=chat("我的第一条消息") | {"model": "terra"})
-        assert first[0] == 200 and terra.calls == 1
-        assert request(port, path, cookie=cookie, payload=chat("切换", 1) | {"model": "unknown"})[0] == 400
-        assert request(port, path, cookie=cookie, payload=chat("切换", 1) | {"model": "qwen_9b"})[1]["code"] == "unconfigured"
-        assert request(port, path, cookie=cookie, payload=chat("继续", 1) | {"thinking_mode": "high"})[1]["code"] == "thinking_mode"
-        failed = request(port, path, cookie=cookie, payload=chat("模型报错", 1) | {"model": "deepseek"})
+        first = request(port, path, cookie=cookie, payload=chat("我的第一条消息"))
+        assert first[0] == 200 and deepseek.calls == 1
+        for model in ("unknown", "terra", "agnes", "qwen_4b", "qwen_9b", "offline"):
+            assert request(port, path, cookie=cookie, payload=chat("切换", 1) | {"model": model})[0] == 400
+        follow_up = chat("继续聊", 1) | {"model": "qwen_cloud"}
+        bad_mode = follow_up | {"thinking_mode": "high"}
+        assert request(port, path, cookie=cookie, payload=bad_mode)[1]["code"] == "thinking_mode"
+        failed = request(port, path, cookie=cookie, payload=chat("模型报错", 1) | {"model": "qwen_cloud"})
         assert failed[0] == 502
-        assert request(port, "/agent/api/session", cookie=cookie)[1]["model"] == "terra"
-        follow_up = chat("继续聊", 1) | {"model": "deepseek"}
+        assert request(port, "/agent/api/session", cookie=cookie)[1]["model"] == "deepseek"
         second = request(port, path, cookie=cookie, payload=follow_up)
-        assert second[0] == 200 and second[1]["model"] == "deepseek"
-        assert len(second[1]["turns"]) == 2 and deepseek.calls == 2 and terra.calls == 1
-        assert "我的第一条消息" in deepseek.messages[1]["content"]
+        assert second[0] == 200 and second[1]["model"] == "qwen_cloud"
+        assert len(second[1]["turns"]) == 2 and qwen.calls == 2 and deepseek.calls == 1
+        assert "我的第一条消息" in qwen.messages[1]["content"]
         assert request(port, path, cookie=cookie, payload=follow_up)[1] == second[1]
-        assert deepseek.calls == 2
-        agnes_turn = request(port, path, cookie=cookie,
-                             payload=chat("切到 Agnes 继续", 2) | {"model": "agnes"})
-        assert agnes_turn[0] == 200 and agnes_turn[1]["model"] == "agnes"
-        assert len(agnes_turn[1]["turns"]) == 3 and agnes.calls == 1
-        assert "我的第一条消息" in agnes.messages[1]["content"]
-        assert request(port, "/agent/api/session")[1]["model"] == "terra"
-        qwen_turn = request(port, path, cookie=cookie,
-                            payload=chat("切到千问继续", 3) | {"model": "qwen_cloud"})
-        assert qwen_turn[0] == 200 and qwen_turn[1]["model"] == "qwen_cloud"
-        assert len(qwen_turn[1]["turns"]) == 4 and qwen_cloud.calls == 1
-        assert "我的第一条消息" in qwen_cloud.messages[1]["content"]
+        assert qwen.calls == 2
+        back = request(port, path, cookie=cookie, payload=chat("切回", 2) | {"model": "deepseek"})
+        assert back[0] == 200 and back[1]["model"] == "deepseek"
+        assert len(back[1]["turns"]) == 3 and "继续聊" in deepseek.messages[1]["content"]
+        assert request(port, "/agent/api/session")[1]["model"] == "deepseek"
+
+
+def test_only_qwen_configured():
+    with service(providers={"qwen_cloud": Model()}) as (port, _):
+        start = request(port, "/agent/api/session")
+        assert start[1]["model"] == "qwen_cloud"
+        assert [m["available"] for m in start[1]["models"]] == [False, True]
+        turn = chat("你好") | {"model": "deepseek"}
+        result = request(port, "/agent/api/turn", cookie=cookie_from(start[2]), payload=turn)
+        assert result[1]["code"] == "unconfigured"
 
 
 def test_model_failure_reset_and_origin():

@@ -10,7 +10,7 @@ import secrets
 import sys
 from collections import deque
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from hashlib import sha256
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +18,7 @@ from threading import BoundedSemaphore, Lock
 from time import monotonic
 from urllib.parse import urlsplit
 
-from agent.config import AGENT_DIR, PROVIDERS, Settings, local_env
+from agent.config import AGENT_DIR, Settings, local_env
 from agent.core.conversation import ConversationAgent
 from agent.core.render import recommendation_summary, render
 from agent.providers.cancellation import TurnCancelled, TurnControl
@@ -44,19 +44,13 @@ MOVIE_FIELDS = (
     "id", "title", "year", "genres", "rating", "predicted_rating", "similarity", "common_users",
 )
 MODEL_LABELS = {
-    "terra": "gpt6.1terra",
-    "deepseek": "deepseek flash",
+    "deepseek": "DeepSeek Flash",
     "qwen_cloud": "千问（云端）",
-    "agnes": "agnes3.0flash",
-    "qwen_4b": "Qwen3.5 4B",
-    "qwen_9b": "Qwen3.5 9B（推荐）",
 }
 THINKING_MODE_LABELS = {"fast": "Fast", "medium": "Medium", "high": "High", "thinking": "深度思考"}
 REPLY_STYLE_LABELS = {"objective": "客观", "playful": "风趣"}
 THINKING_UNAVAILABLE = {
-    "terra": "当前 Terra 网关未确认支持可调的思考强度。",
     "qwen_cloud": "当前千问云端配置未确认支持可调的思考强度。",
-    "agnes": "当前 Agnes Flash 接口未确认支持可调的思考强度。",
 }
 
 
@@ -269,10 +263,10 @@ class BrowserSession:
 
 
 class ChatServer(ThreadingHTTPServer):
-    def __init__(self, port, config, providers, catalogue, user_id, *, default_model="terra", debug=False):
+    def __init__(self, port, config, providers, catalogue, user_id, *, debug=False):
         self.config = config
         self.providers = providers
-        self.default_model = default_model
+        self.default_model = next((key for key in MODEL_LABELS if key in providers), "deepseek")
         self.models = []
         for key, label in MODEL_LABELS.items():
             modes = getattr(providers.get(key), "thinking_modes", ())
@@ -576,7 +570,7 @@ class ChatHandler(BaseHTTPRequestHandler):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="在回环地址启动 MovieLens 网页助手")
-    parser.add_argument("--provider", choices=PROVIDERS)
+    parser.add_argument("--provider", choices=("cloud",), default="cloud")
     parser.add_argument("--user-id", type=int, default=1, help="固定的 MovieLens 演示用户")
     parser.add_argument("--port", type=int, default=8510, help="本地监听端口")
     parser.add_argument("--prefix", default="", help="保留在请求中的可选路径前缀，例如 /agent")
@@ -587,21 +581,11 @@ def main(argv=None):
         parser.error("--port 需要介于 1 和 65535")
     catalogue = None
     try:
-        settings = Settings.from_env(args.provider)
         token = os.environ.get("AGENT_WEB_GATEWAY_TOKEN", local_env().get("AGENT_WEB_GATEWAY_TOKEN", "")).strip()
         config = WebConfig(args.origin or f"http://{HOST}:{args.port}", args.prefix, token)
-        default_model = {"cloud": "deepseek", "local": "qwen_9b"}[settings.provider]
         model_settings = {
-            "terra": Settings.from_env("cloud"),
-            "deepseek": Settings.from_env("cloud", endpoint="DEEPSEEK"),
-            "qwen_cloud": Settings.from_env("cloud", endpoint="QWEN_CLOUD"),
-            "agnes": Settings.from_env("cloud", endpoint="AGNES"),
+            key: Settings.from_env(args.provider, endpoint=key.upper()) for key in MODEL_LABELS
         }
-        qwen_settings = Settings.from_env("local", endpoint="QWEN")
-        if qwen_settings.api_base and qwen_settings.api_key:
-            for model, name in (("qwen_4b", "qwen3.5:4b"),
-                                ("qwen_9b", "qwen3.5:9b")):
-                model_settings[model] = replace(qwen_settings, model=name)
         providers = {}
         for model, configured in model_settings.items():
             if not any((configured.api_base, configured.api_key, configured.model)):
@@ -609,17 +593,15 @@ def main(argv=None):
             try:
                 providers[model] = OpenAICompatibleProvider(
                     configured,
-                    ollama_qwen=model in {"qwen_4b", "qwen_9b"},
                     qwen_cloud=model == "qwen_cloud",
                 )
             except ValueError:
                 print(f"{MODEL_LABELS[model]} 的服务端配置未完成或无效。", file=sys.stderr)
-        if default_model not in providers and providers:
-            default_model = next(iter(providers))
+        settings = model_settings["deepseek"]  # Both endpoints share the catalogue and manifest.
         catalogue = ReadOnlyCatalogue(settings.database_url, settings.manifest_path)
         catalogue.validate_user(args.user_id)
         with ChatServer(args.port, config, providers, catalogue, args.user_id,
-                        default_model=default_model, debug=args.debug) as server:
+                        debug=args.debug) as server:
             print(f"影灯 · MovieLens 演示用户 #{args.user_id}", flush=True)
             print(f"访问 {config.origin}{config.cookie_path}，按 Ctrl+C 停止。", flush=True)
             server.serve_forever(poll_interval=0.25)

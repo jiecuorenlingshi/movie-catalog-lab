@@ -232,6 +232,10 @@ class ConversationAgent:
             self.state.remember_turn(user_text.strip(), safe_narrative)
             return TurnReply(result, safe_narrative)
 
+        if self.provider is None:
+            self.state.remember_turn(user_text.strip(), render(result))
+            return TurnReply(result)
+
         payload = {"utterance": user_text.strip(), "result": reply_data(result)}
         grounded_data = payload["result"]
         recommend_preview = show_tool_metrics and result["action"] == "recommend" and bool(result["items"])
@@ -383,7 +387,7 @@ class ConversationAgent:
             intent = {"action": "recommend", "limit": count, "genre": explicit["genre"]}
         elif getattr(self.provider, "ollama_qwen", False) and MOOD_RECOMMEND.fullmatch(text):
             intent = {"action": "recommend", "genre": "喜剧"}
-        elif (similar := SIMILAR_TITLE.fullmatch(text)) and getattr(self.provider, "ollama_qwen", False) and not re.search(
+        elif (similar := SIMILAR_TITLE.fullmatch(text)) and (self.provider is None or getattr(self.provider, "ollama_qwen", False)) and not re.search(
             r"第.{1,3}部|上[一轮]|这部|那部", similar[1]
         ):
             intent = {"action": "similar", "movie_query": similar[1].strip()}
@@ -392,7 +396,13 @@ class ConversationAgent:
             local_chat = None if previous else self._fallback_chat_intent(text)
             local_movie = self._fallback_movie_intent(text)
             completion = None
-            if self._has_deterministic_movie_condition(text) and local_movie is not None:
+            if self.provider is None:
+                intent = local_movie
+                if not intent and re.fullmatch(r"(?:查看|查询|查)?(?:我的)?评分历史[。？]?", text):
+                    intent = {"action": "history"}
+                if not intent:
+                    return {"status": "message", "message": "当前使用本地片库。可以试试「推荐三部喜剧」「查看我的评分历史」或「找和 Toy Story 相似的电影」。自由对话需要配置语言模型。"}
+            elif self._has_deterministic_movie_condition(text) and local_movie is not None:
                 intent = local_movie
             else:
                 payload = {"utterance": text, "context": self.state.context()}

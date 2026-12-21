@@ -267,6 +267,9 @@ class ChatServer(ThreadingHTTPServer):
         self.config = config
         self.providers = providers
         self.default_model = next((key for key in MODEL_LABELS if key in providers), "deepseek")
+        if not providers:
+            self.providers = {"offline": None}
+            self.default_model = "offline"
         self.models = []
         for key, label in MODEL_LABELS.items():
             modes = getattr(providers.get(key), "thinking_modes", ())

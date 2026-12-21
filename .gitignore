@@ -6,4 +6,8 @@ data/
 artifacts/
 .env
 *.log
+
+# Locally restored movie art
+/web/assets/*.jpg
+/web/assets/*.part
 deploy/yingdeng-runtime.env

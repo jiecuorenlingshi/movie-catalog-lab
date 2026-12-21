@@ -1,8 +1,10 @@
-# 电影口味匹配与热门偏差校准
+# T2 电影相似推荐 · 小组交接版
 
-> 一个用真实 MovieLens 100K 评分做的电影推荐实验：偏置校准 ItemKNN、个人热门校准、可复核解释、多人账号与局域网/公网部署。
->
-> 仓库只包含程序本身。**数据库由程序首次运行时自动创建**（空库），**MovieLens 原始数据在首次训练时自动下载**——两者都不需要你手动准备，也不会随仓库分发。
+从 MovieLens 100K 的评分关系出发，比较四种内存结构，用 SQLite 保存用户和电影邻居，在网页中展示相似检索、推荐与解释。
+
+**组员从 [README 交接文档](README_HANDOFF.md) 开始**，内含运行、分工、复评、交接检查和提交步骤。写报告请看 [T2 实验指南](docs/T2项目介绍与实验报告写作指南.md)、[结构实验](docs/评分关系性能实验.md) 和 [八模型汇总](results/userknn/comparison.csv)。
+
+当前首页默认用 EASE 排序，电影漫游支持 Bias-ItemKNN 与 EASE，用户匹配使用 Bias-UserKNN。下文保留早期热门校准实验和部署说明。仓库附带汇总结果，原始数据、数据库和模型在本机生成。
 
 ## 快速开始
 
@@ -12,7 +14,7 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 
 # 2) 准备数据与模型（首次会从 GroupLens 官方地址下载 ml-100k）
-.venv\Scripts\python -m engine.cli prepare
+.venv\Scripts\python -m engine.cli run
 
 # 3) 启动（三选一）
 #    启动演示.cmd            仅本机
@@ -21,6 +23,8 @@ python -m venv .venv
 ```
 
 离线或在墙内下载慢时，也可以手动把官方 `ml-100k.zip` 放进 `data/` 再跑第 2 步。
+
+可选：运行 `python scripts/cache_posters.py` 恢复已收录的海报。缓存保存在 `web/assets/`，缺图时显示文字封面。中文片名、别名及剧情简介维护在 `web/assets/film-details.json`，按 MovieLens 100K 影片编号关联。
 
 ## 仓库结构
 
@@ -44,7 +48,7 @@ python -m venv .venv
 
 本项目对应 T2 电影相似推荐，采用模型训练路线。已实现真实 MovieLens 100K 数据导入、评分关系管理、偏置校准 ItemKNN、个人热门校准、Bias-MF 对照、可复核解释，以及数据结构和离线推荐实验。
 
-2026-11-29 已扩展为局域网多人账号版：注册登录、独立评分/档案/收藏、管理员账号管理，以及账号隔离的 TLA+ 有限模型检查。双击 `启动局域网多人版.cmd` 开始使用，先在服务器本机创建管理员，再由其他设备注册成员。完整说明见 [多人版使用与验证报告](docs/multiuser.md)。之前的单人安全版已完整备份，更早的局部快照也保留，见 [版本清单](../movie_catalog_lab_versions/版本清单.md)。
+2026-11-29 已扩展为局域网多人账号版：注册登录、独立评分/档案/收藏、管理员账号管理，以及账号隔离的 TLA+ 有限模型检查。双击 `启动局域网多人版.cmd` 开始使用，先在服务器本机创建管理员，再由其他设备注册成员。完整说明见 [多人版使用与验证报告](docs/multiuser.md)。之前的单人安全版已完整备份，更早的局部快照也保留，见 本机版本清单。
 
 当前默认入口为电影海报轮播与空间漫游：中央海报放大、两侧递减，点击后进入可拖动和缩放的相似影片空间。本版实际查看了本机安装的 Folia，并参考其首页与卡片空间的层次；交互用 HTML/CSS/JavaScript 独立实现。推荐模型及历史实验沿用原来的真实结果，页面不依赖 CDN 或在线字体。
 
@@ -189,7 +193,9 @@ objective = (1-beta) * normalized_personal_score
 
 - `DenseRatings`：float32 二维评分矩阵＋独立已评分标记。
 - `AdjacencyRatings`：用户→电影及电影→用户的双向哈希邻接表，同步更新。
-- 两者使用完全相同的评分、查询、更新序列和余弦公式，返回相同的实体结果；TopK 共用最小堆。
+- `SortedRatings` 按用户维护有序电影编号和评分数组，按电影维护有序用户编号。
+- `BitmapRatings` 用三个位平面编码整数评分，反向位图记录评价过各电影的用户。
+- 四种结构共用相同的评分、查询、更新序列及余弦公式，均支持相似用户与相似电影 Top-10。详见[性能实验](docs/评分关系性能实验.md)。
 - 固定用户/电影数，保留原始观测的 20%、40%、60%、80%、100% 作为密度实验。
 - 分别抽取前 200、500、943 个用户及实际评分作为规模实验。
 - 每种情况重复 3 次，记录构建时间、单操作中位数/P95 与内存估计。
@@ -260,7 +266,7 @@ $env:CATALOG_DATABASE_URL = 'postgresql+psycopg://用户名:密码@localhost:543
 | paired_bootstrap.json | 用户配对指标差异区间 |
 | ablation.csv | 普通模型、仅偏置校准、偏置＋弱证据收缩 |
 | sparsity.csv / stability.csv | 稀疏性与稳定性 |
-| structure_benchmark.csv | 两种存储结构的实际计时和内存估计 |
+| structure_benchmark.csv | 四种存储结构的实际计时和内存估计 |
 | database_benchmark.json | 索引对比及查询计划 |
 | explanation_audit.json | 演示推荐与解释贡献的逐条还原检查 |
 | mf_*_loss.csv | 矩阵分解训练损失过程 |
@@ -303,3 +309,11 @@ $env:CATALOG_DATABASE_URL = 'postgresql+psycopg://用户名:密码@localhost:543
 - [Matrix Factorization Techniques for Recommender Systems](https://doi.org/10.1109/MC.2009.263)
 
 按官方要求引用：F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4), Article 19. DOI: 10.1145/2827872。
+
+## 影灯与电影推荐联合启动
+
+双击「启动演示.cmd」，登录后点击「影灯」。首页默认使用已发布的 EASE 模型，影灯使用自己的片库查询工具。没有配置语言模型时，网页会显示「本地片库（无大模型）」，只识别有限的查询句式。可依次试用「推荐三部喜剧」「为什么推荐第一部」「查看我的评分历史」「找和 Toy Story 相似的电影」。
+
+本机语言模型配置参考 [agent/.env.example](agent/.env.example)，实际值放在本机 agent/.env。HTTPS 反向代理版请按[影灯部署说明](docs/yingdeng-deployment.md)单独配置。普通 HTTP 局域网启动器仅提供原网站。请勿提交实际密钥或账号数据库。
+
+准备好本地 MovieLens 数据及模型后，可运行 `python -m pytest tests agent/tests -q` 联合检查两套测试。

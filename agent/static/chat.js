@@ -190,9 +190,13 @@ function animateReply(card) {
 }
 
 function showControls() {
-  const hasModel = session?.models.some(({ id, available }) => id === selectedModel && available);
-  get("model-status").textContent = session && !hasModel ? "当前模型尚未配置，请选择已配置的模型。" : "";
-  modelButton.disabled = busy || !session;
+  const offline = session?.model === "offline";
+  const hasModel = offline || session?.models.some(({ id, available }) => id === selectedModel && available);
+  get("model-status").textContent = offline ? "当前使用本地片库查询，未连接云端模型。"
+    : session && !hasModel ? "当前模型尚未配置，请选择已配置的模型。" : "";
+  modelButton.hidden = offline;
+  modelButton.disabled = busy || !session || offline;
+  if (offline) thinkingTrack.parentElement.hidden = true;
   thinkingMode.disabled = busy || thinkingTrack.hidden;
   replyStyle.disabled = busy || !session;
   if (modelButton.disabled && modelMenu.matches(":popover-open")) modelMenu.hidePopover();
@@ -468,7 +472,7 @@ async function send(operation, saved = null) {
   const thinking = thinkingTrack.hidden ? "" : modelModes.get(selectedModel);
   const pending = saved || {
     ...operation,
-    ...(operation.op === "reset" ? {} : { model: selectedModel }),
+    ...(operation.op === "reset" || selectedModel === "offline" ? {} : { model: selectedModel }),
     ...(operation.op !== "reset" && thinking ? { thinking_mode: thinking } : {}),
     ...(operation.op === "reset" ? {} : { reply_style: replyStyle.value }),
     revision: session.revision,

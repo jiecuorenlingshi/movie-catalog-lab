@@ -40,7 +40,8 @@ def service(*, origin="http://localhost:8511", gateway="", providers=None):
         providers = {"deepseek": Model()}
     model = next(iter(providers.values()), None)
     def history(profile, **filters):
-        model.profiles.append(profile)
+        if model is not None:
+            model.profiles.append(profile)
         return [{"title": "Test Movie", "id": 5, "rating": 4, "private": "PRIVATE"}]
     db = SimpleNamespace(
         history=history,
@@ -257,3 +258,14 @@ def test_cancel_before_arrival_or_during_turn_is_scoped_and_rolls_back():
         assert request(port, turn, cookie=mine, payload=new)[1]["revision"] == 1
         assert not stop(mine, new)
         assert request(port, turn, cookie=other, payload=chat("你好"))[0] == 200
+
+
+def test_no_keys_use_implicit_offline_catalogue():
+    with service(providers={}) as (port, _):
+        _, data, headers = request(port, "/agent/api/session")
+        assert data["model"] == "offline"
+        assert [m["id"] for m in data["models"]] == ["deepseek", "qwen_cloud"]
+        assert not any(m["available"] for m in data["models"])
+        result = request(port, "/agent/api/turn", cookie=cookie_from(headers), payload=chat("查看我的评分历史"))
+        assert result[0] == 200
+        assert result[1]["turns"][0]["reply"]["items"][0]["rating"] == 4

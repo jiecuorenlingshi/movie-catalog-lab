@@ -80,6 +80,8 @@ def integer(value, name, low, high):
 class Cinema:
     def __init__(self, store=None):
         self.lock = threading.RLock()
+        self._account_lock = self.lock
+        self._last_reload_check = 0.0
         self.csrf_token = secrets.token_urlsafe(32)
         self.request_budget = RequestBudget()
         self.store = store or Store()
@@ -104,55 +106,65 @@ class Cinema:
         self.reload()
 
     def for_account(self, account_id):
-        # Each context owns its library, previews and cached personal scores.
-        # Dataset arrays are shared read-only. Requests hold the root RLock.
-        if account_id not in self.account_contexts:
-            context = copy.copy(self)
-            context.store = ScopedStore(self.store, account_id)
-            context.library = PersonalLibrary(self.store.engine, account_id)
-            context.previews = {}
-            context.personal_cache = None
-            context.job_status = self.job_status
-            context.start_training = self.start_training
-            self.account_contexts[account_id] = context
-            while len(self.account_contexts) > 64:
-                self.account_contexts.popitem(last=False)
-        self.account_contexts.move_to_end(account_id)
-        return self.account_contexts[account_id]
+        # Each context owns its library, previews, cached personal scores, and per-account lock.
+        # Dataset arrays are shared read-only. Global lock only guards the LRU dict itself.
+        with self.lock:
+            if account_id not in self.account_contexts:
+                context = copy.copy(self)
+                context._account_lock = threading.RLock()
+                context.store = ScopedStore(self.store, account_id)
+                context.library = PersonalLibrary(self.store.engine, account_id)
+                context.previews = {}
+                context.personal_cache = None
+                context.job_status = self.job_status
+                context.start_training = self.start_training
+                self.account_contexts[account_id] = context
+                while len(self.account_contexts) > 64:
+                    self.account_contexts.popitem(last=False)
+            self.account_contexts.move_to_end(account_id)
+            return self.account_contexts[account_id]
 
-    def reload(self):
-        watch_file = WEB / "assets" / "watch-sources.json"
-        watch_signature = watch_file.stat().st_mtime_ns if watch_file.exists() else None
-        if watch_signature != self.watch_signature:
-            self.watch_sources = load_sources(watch_file)
-            self.watch_signature = watch_signature
-        assets = WEB / "assets"
-        asset_files = [assets / "posters.json", assets / "film-details.json"]
-        asset_signature = tuple(path.stat().st_mtime_ns if path.exists() else None for path in asset_files)
-        if asset_signature != self.asset_signature:
-            self.art, self.film_details = (
-                json.loads(path.read_text(encoding="utf-8")) if stamp is not None else {}
-                for path, stamp in zip(asset_files, asset_signature)
-            )
-            self.asset_signature = asset_signature
-        path = configured_manifest_path()
-        signature = path.stat().st_mtime_ns
-        if signature != self.manifest_signature:
-            manifest = json.loads(path.read_text(encoding="utf-8"))
-            model = ItemKNN.load(manifest_asset(path, manifest["model_path"]))
-            self.ease = None
-            if manifest.get("ranking_model"):
-                try:
-                    self.ease = ease.load(self.store, manifest["ranking_model"], model.ratings,
-                                          manifest["clean_data_sha256"])
-                except (OSError, ValueError, KeyError) as exc:
-                    import logging
-                    logging.warning("EASE 不可用，恢复原排序: %s", exc)
-            self.manifest, self.model = manifest, model
-            self.out = manifest_asset(path, manifest["output_dir"])
-            self.manifest_signature = signature
-            self.predictions.cache_clear()
-            self.personal_cache = None
+    def reload(self, force=False):
+        now_mono = time.monotonic()
+        if not force and self.manifest_signature is not None and now_mono - self._last_reload_check < 1.0:
+            return
+        with self.lock:
+            now_mono = time.monotonic()
+            if not force and self.manifest_signature is not None and now_mono - self._last_reload_check < 1.0:
+                return
+            self._last_reload_check = now_mono
+            watch_file = WEB / "assets" / "watch-sources.json"
+            watch_signature = watch_file.stat().st_mtime_ns if watch_file.exists() else None
+            if watch_signature != self.watch_signature:
+                self.watch_sources = load_sources(watch_file)
+                self.watch_signature = watch_signature
+            assets = WEB / "assets"
+            asset_files = [assets / "posters.json", assets / "film-details.json"]
+            asset_signature = tuple(path.stat().st_mtime_ns if path.exists() else None for path in asset_files)
+            if asset_signature != self.asset_signature:
+                self.art, self.film_details = (
+                    json.loads(path.read_text(encoding="utf-8")) if stamp is not None else {}
+                    for path, stamp in zip(asset_files, asset_signature)
+                )
+                self.asset_signature = asset_signature
+            path = configured_manifest_path()
+            signature = path.stat().st_mtime_ns
+            if signature != self.manifest_signature:
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+                model = ItemKNN.load(manifest_asset(path, manifest["model_path"]))
+                self.ease = None
+                if manifest.get("ranking_model"):
+                    try:
+                        self.ease = ease.load(self.store, manifest["ranking_model"], model.ratings,
+                                              manifest["clean_data_sha256"])
+                    except (OSError, ValueError, KeyError) as exc:
+                        import logging
+                        logging.warning("EASE 不可用，恢复原排序: %s", exc)
+                self.manifest, self.model = manifest, model
+                self.out = manifest_asset(path, manifest["output_dir"])
+                self.manifest_signature = signature
+                self.predictions.cache_clear()
+                self.personal_cache = None
 
     @lru_cache(maxsize=96)
     def predictions(self, user_id):
@@ -546,10 +558,10 @@ class CinemaHandler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        self.end_headers()
         try:
+            self.end_headers()
             self.wfile.write(content)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def do_GET(self):
@@ -567,15 +579,16 @@ class CinemaHandler(BaseHTTPRequestHandler):
             if path == "/api/health":
                 return self.payload(200, b"movie-catalog-web", "text/plain; charset=utf-8")
             if path.startswith("/api/"):
-                with app.lock:
-                    if getattr(self.server,"auth",None):
-                        self.read_session()
-                        if path == "/api/bootstrap":
-                            return self.payload(200,self.account_bootstrap())
-                        app = self.authorized_app(path,params)
-                        if path == "/api/admin/accounts":
-                            return self.payload(200,{"accounts":self.server.auth.list_accounts(),
-                                "legacy":self.server.auth.legacy_status(),"local":self.is_local()})
+                if getattr(self.server,"auth",None):
+                    self.read_session()
+                    if path == "/api/bootstrap":
+                        return self.payload(200,self.account_bootstrap())
+                    app = self.authorized_app(path,params)
+                    if path == "/api/admin/accounts":
+                        return self.payload(200,{"accounts":self.server.auth.list_accounts(),
+                            "legacy":self.server.auth.legacy_status(),"local":self.is_local()})
+                req_lock = getattr(app, "_account_lock", app.lock)
+                with req_lock:
                     app.job_status()
                     app.reload()
                     if path == "/api/bootstrap":
@@ -666,14 +679,19 @@ class CinemaHandler(BaseHTTPRequestHandler):
             body = strict_json(content or b"{}")
             if not isinstance(body, dict):
                 raise ValueError("提交内容必须是对象")
+            if multi and self.path.startswith("/api/auth/"):
+                # Auth actions run scrypt (gated by _HASH_SLOTS) and only touch SQLite;
+                # keep them outside app.lock so login/register bursts never stall browsing APIs.
+                self.read_session()
+                if not self.session or self.session["csrf"] != expected:
+                    raise AuthError("登录状态已失效，请重新登录",401)
+                return self.payload(200,self.auth_action(body))
             with app.lock:
                 if multi:
                     # Recheck after waiting for the lock: logout/disable may have won.
                     self.read_session()
                     if not self.session or self.session["csrf"] != expected:
                         raise AuthError("登录状态已失效，请重新登录",401)
-                    if self.path.startswith("/api/auth/"):
-                        return self.payload(200,self.auth_action(body))
                     app = self.authorized_app(self.path,body)
                     if self.path == "/api/admin/active":
                         multi.set_active(self.session["account"],body.get("account_id"),body.get("active"))
@@ -819,8 +837,9 @@ class CinemaHandler(BaseHTTPRequestHandler):
                   "setup_required":not self.server.auth.initialized(),"setup_allowed":self.is_local()}
         if actor is None: return common
         context = self.server.cinema.for_account(actor["account_id"])
-        context.reload()
-        result = context.bootstrap()
+        with context._account_lock:
+            context.reload()
+            result = context.bootstrap()
         if getattr(self.server, "agent_port", None):
             result["features"].append("agent")
         if actor["role"] != "admin":
@@ -895,6 +914,10 @@ def main():
         help="运行在反向代理之后：信任 X-Forwarded-For/Proto/Host，只监听本机回环")
     parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
         help="反代对外使用的主机名或 IP，可重复")
+    parser.add_argument("--extra-bind", action="append", default=[], metavar="IP",
+        help="反代模式下额外监听的受信任内网网卡 IP（例如本机 Tailscale IP），可重复")
+    parser.add_argument("--trusted-proxy", action="append", default=[], metavar="IP",
+        help="仅允许这些上游反代源 IP 连入 extra-bind（例如 VPS 的 Tailscale IP），可重复")
     parser.add_argument("--agent-port", type=int, default=0,
         help="影灯回环服务端口；0 表示不启用 /agent/ 转发")
     parser.add_argument("--cert", help="HTTPS PEM certificate")
@@ -903,27 +926,53 @@ def main():
     if bool(args.cert) != bool(args.key): raise ValueError("HTTPS 需要同时提供证书和私钥")
     if args.proxy and args.lan:
         raise ValueError("--proxy 与 --lan 不能同时使用：对外端口由反向代理提供")
+    if args.extra_bind and not args.proxy:
+        raise ValueError("--extra-bind 仅用于 --proxy 反代模式")
     app = Cinema()
-    server = LocalHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), CinemaHandler)
-    server.cinema = app
-    server.auth = Accounts(app.store)
-    server.agent_port = args.agent_port or None
-    server.agent_gateway_token = os.environ.get("MOVIE_AGENT_GATEWAY_TOKEN", "")
-    if server.agent_port and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", server.agent_gateway_token):
+    auth_manager = Accounts(app.store)
+    gateway_token = os.environ.get("MOVIE_AGENT_GATEWAY_TOKEN", "")
+    agent_port = args.agent_port or None
+    if agent_port and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", gateway_token):
         raise ValueError("启用 /agent/ 时需要有效的 MOVIE_AGENT_GATEWAY_TOKEN")
-    server.allowed_hosts = {"127.0.0.1","localhost"}
-    server.behind_proxy = bool(args.proxy)
-    if args.lan: server.allowed_hosts.update(lan_addresses())
+    allowed_hosts = {"127.0.0.1","localhost"}
+    if args.lan: allowed_hosts.update(lan_addresses())
     if args.proxy:
         # 反代后面浏览器用的是对外地址，这里同时放行本机局域网地址与显式声明的主机名。
-        server.allowed_hosts.update(lan_addresses())
-        server.allowed_hosts.update(host.strip().lower() for host in args.allowed_host if host.strip())
-    server.tls = bool(args.cert and args.key)
-    if server.tls:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        context.load_cert_chain(args.cert,args.key)
-        server.socket = context.wrap_socket(server.socket,server_side=True)
+        allowed_hosts.update(lan_addresses())
+        allowed_hosts.update(host.strip().lower() for host in args.allowed_host if host.strip())
+
+    def configure_server(bind_host, trusted=None):
+        srv = LocalHTTPServer((bind_host, args.port), CinemaHandler)
+        srv.cinema = app
+        srv.auth = auth_manager
+        srv.agent_port = agent_port
+        srv.agent_gateway_token = gateway_token
+        srv.allowed_hosts = allowed_hosts
+        srv.behind_proxy = bool(args.proxy)
+        srv.trusted_proxies = trusted
+        srv.tls = bool(args.cert and args.key)
+        if srv.tls:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(args.cert,args.key)
+            srv.socket = context.wrap_socket(srv.socket,server_side=True)
+        return srv
+
+    server = configure_server("0.0.0.0" if args.lan else "127.0.0.1")
+    trusted_set = {ip.strip() for ip in args.trusted_proxy if ip.strip()}
+    if trusted_set:
+        trusted_set.add("127.0.0.1")
+    extra_servers = []
+    extra_threads = []
+    for bind_ip in dict.fromkeys(ip.strip() for ip in args.extra_bind if ip.strip()):
+        if bind_ip in {"127.0.0.1", "0.0.0.0"}:
+            continue
+        extra = configure_server(bind_ip, trusted=trusted_set or None)
+        t = threading.Thread(target=extra.serve_forever, kwargs={"poll_interval": .25}, daemon=True)
+        t.start()
+        extra_servers.append(extra)
+        extra_threads.append(t)
+        print(f"内网反代监听：http://{bind_ip}:{args.port}（受信任代理：{', '.join(sorted(trusted_set)) or '不限'}）", flush=True)
     scheme = "https" if server.tls else "http"
     for host in sorted(server.allowed_hosts): print(f"访问地址：{scheme}://{host}:{args.port}",flush=True)
     if server.behind_proxy:
@@ -933,6 +982,11 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        for extra in extra_servers:
+            extra.shutdown()
+            extra.server_close()
+        for t in extra_threads:
+            t.join(3)
         server.server_close()
         app.store.engine.dispose()
 

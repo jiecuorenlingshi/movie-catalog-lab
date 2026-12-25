@@ -171,8 +171,11 @@ recovery_codes = Table("recovery_codes", metadata,
 Index("idx_recovery_owner", recovery_codes.c.account_id)
 login_failures = Table("login_failures", metadata,
     Column("failure_id", Integer, primary_key=True),
-    Column("username", String(64), nullable=False), Column("ts", Float, nullable=False))
+    Column("username", String(64), nullable=False),
+    Column("ip", String(45), nullable=False, default=""),
+    Column("ts", Float, nullable=False))
 Index("idx_login_failures_name", login_failures.c.username, login_failures.c.ts)
+Index("idx_login_failures_name_ip", login_failures.c.username, login_failures.c.ip, login_failures.c.ts)
 account_records = Table("account_records", metadata,
     Column("record_id", String(40), primary_key=True),
     Column("account_id", ForeignKey("accounts.account_id"), nullable=False),
@@ -247,7 +250,8 @@ class Store:
         inspector = inspect(self.engine)
         boolean = "BOOLEAN DEFAULT FALSE" if self.engine.dialect.name != "sqlite" else "BOOLEAN DEFAULT 0"
         wanted = {"accounts": [("totp_secret", "VARCHAR(64)"), ("totp_enabled", boolean), ("totp_step", "INTEGER")],
-                  "account_sessions": [("idle", "FLOAT")]}
+                  "account_sessions": [("idle", "FLOAT")],
+                  "login_failures": [("ip", "VARCHAR(45) NOT NULL DEFAULT ''")]}
         with self.engine.begin() as conn:
             for table, columns in wanted.items():
                 existing = {column["name"] for column in inspector.get_columns(table)}

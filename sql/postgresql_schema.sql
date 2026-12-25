@@ -77,6 +77,7 @@ CREATE TABLE import_receipts (
 CREATE TABLE login_failures (
 	failure_id SERIAL NOT NULL,
 	username VARCHAR(64) NOT NULL,
+	ip VARCHAR(45) NOT NULL,
 	ts FLOAT NOT NULL,
 	PRIMARY KEY (failure_id)
 )
@@ -84,6 +85,7 @@ CREATE TABLE login_failures (
 ;
 
 CREATE INDEX idx_login_failures_name ON login_failures (username, ts);
+CREATE INDEX idx_login_failures_name_ip ON login_failures (username, ip, ts);
 
 
 CREATE TABLE movies (

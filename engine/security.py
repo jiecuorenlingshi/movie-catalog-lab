@@ -1,5 +1,6 @@
 """Request and connection defenses; account authentication lives in auth.py."""
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 import json
 import socket
@@ -49,13 +50,29 @@ def strict_json(content):
 
 class RequestBudget:
     """Per-process budget for expensive operations, not an internet DDoS defense."""
-    def __init__(self):
+    def __init__(self, max_keys=4096):
         self.lock = threading.Lock()
         self.events = {}
+        self.windows = {}
+        self.max_keys = max_keys
+
+    def _prune(self, current):
+        stale = [k for k, q in self.events.items() if not q or q[-1] <= current - self.windows.get(k, 60)]
+        for k in stale:
+            self.events.pop(k, None)
+            self.windows.pop(k, None)
+        if len(self.events) >= self.max_keys:
+            oldest = sorted(self.events, key=lambda k: self.events[k][-1])[: max(1, len(self.events) // 4)]
+            for k in oldest:
+                self.events.pop(k, None)
+                self.windows.pop(k, None)
 
     def allow(self, key, limit, seconds):
         with self.lock:
             current = time.monotonic()
+            if key not in self.events and len(self.events) >= self.max_keys:
+                self._prune(current)
+            self.windows[key] = max(self.windows.get(key, 0), seconds)
             events = self.events.setdefault(key, deque())
             while events and events[0] <= current - seconds:
                 events.popleft()
@@ -66,14 +83,21 @@ class RequestBudget:
 
 
 class LocalHTTPServer(ThreadingHTTPServer):
-    """Bound request threads, including clients that send bodies very slowly."""
-    max_connections = 24
+    """Bound request threads with a pooled executor and optional trusted-proxy peer check."""
+    max_connections = 128
+    max_workers = 64
+    request_queue_size = 128
+    trusted_proxies = None
 
     def __init__(self, *args, **kwargs):
         self.slots = threading.BoundedSemaphore(self.max_connections)
+        self._pool = ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="cinema-http")
         super().__init__(*args, **kwargs)
 
     def process_request(self, request, client_address):
+        if self.trusted_proxies is not None and client_address[0] not in self.trusted_proxies:
+            self.shutdown_request(request)
+            return
         request.settimeout(5)
         if not self.slots.acquire(blocking=False):
             try:
@@ -90,9 +114,10 @@ class LocalHTTPServer(ThreadingHTTPServer):
                 self.shutdown_request(request)
             return
         try:
-            super().process_request(request, client_address)
+            self._pool.submit(self.process_request_thread, request, client_address)
         except BaseException:
             self.slots.release()
+            self.shutdown_request(request)
             raise
 
     def process_request_thread(self, request, client_address):
@@ -100,3 +125,9 @@ class LocalHTTPServer(ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
+
+    def server_close(self):
+        try:
+            super().server_close()
+        finally:
+            self._pool.shutdown(wait=False)

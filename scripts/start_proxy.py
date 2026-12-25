@@ -159,6 +159,10 @@ def main():
     backend_command = [sys.executable, "-m", "engine.web", "--proxy", "--port", str(args.backend_port)]
     for host in public_hosts(env):
         backend_command += ["--allowed-host", host]
+    for bind_ip in (item.strip() for item in env.get("MOVIE_EXTRA_BIND", "").split(",") if item.strip()):
+        backend_command += ["--extra-bind", bind_ip]
+    for proxy_ip in (item.strip() for item in env.get("MOVIE_TRUSTED_PROXIES", "").split(",") if item.strip()):
+        backend_command += ["--trusted-proxy", proxy_ip]
     agent = None
     gateway_token = ""
     process_env = {**env, "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "4"}

@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 import struct
@@ -83,12 +84,67 @@ class Accounts:
     def __init__(self, store):
         self.store = store
         self.engine = store.engine
+        self._anon_secret = secrets.token_bytes(32)
+        self._anon_lock = threading.Lock()
+        self._revoked_anon = {}
+        self._initialized_cached = False
         # Constant dummy work for unknown usernames, once per service instance.
         self.dummy = password_hash(secrets.token_urlsafe(24))
 
+    def _revoke_anon(self, token, now_ts=None):
+        if not isinstance(token, str) or not token.startswith("anon."):
+            return
+        parts = token.split(".")
+        if len(parts) != 4 or not parts[2].isdigit() or len(parts[3]) != 32:
+            return
+        now_ts = time.time() if now_ts is None else now_ts
+        exp = int(parts[2])
+        if exp <= now_ts:
+            return
+        with self._anon_lock:
+            if len(self._revoked_anon) >= 4096:
+                self._revoked_anon = {k: v for k, v in self._revoked_anon.items() if v > now_ts}
+            self._revoked_anon[parts[3]] = exp
+
+    def _sign_anon(self, csrf, expires):
+        msg = f"{csrf}:{int(expires)}".encode("ascii")
+        return hmac.new(self._anon_secret, msg, hashlib.sha256).hexdigest()[:32]
+
+    def _make_anon_token(self, now_ts):
+        csrf = secrets.token_urlsafe(32)
+        expires = int(now_ts) + 1800
+        sig = self._sign_anon(csrf, expires)
+        return f"anon.{csrf}.{expires}.{sig}", dict(
+            token_hash=None, account_id=None, csrf=csrf, expires=float(expires), idle=now_ts
+        )
+
+    def _verify_anon_token(self, token, now_ts):
+        parts = token.split(".")
+        if len(parts) != 4 or parts[0] != "anon":
+            return None
+        _, csrf, exp_text, sig = parts
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf) or not exp_text.isdigit() or len(sig) != 32:
+            return None
+        expires = int(exp_text)
+        if expires <= now_ts:
+            return None
+        expected = self._sign_anon(csrf, expires)
+        if not hmac.compare_digest(sig, expected):
+            return None
+        with self._anon_lock:
+            if sig in self._revoked_anon:
+                return None
+        return dict(token_hash=None, account_id=None, csrf=csrf, expires=float(expires),
+                    idle=now_ts, account=None)
+
     def initialized(self):
+        if self._initialized_cached:
+            return True
         with self.engine.connect() as conn:
-            return conn.scalar(select(settings.c.value).where(settings.c.name == "admin_initialized")) is not None
+            found = conn.scalar(select(settings.c.value).where(settings.c.name == "admin_initialized")) is not None
+        if found:
+            self._initialized_cached = True
+        return found
 
     def public(self, row):
         return {k:row[k] for k in ("account_id","username","role","active")} | {
@@ -112,32 +168,66 @@ class Accounts:
             raise ValueError("账号已存在，或管理员已经初始化") from None
         return self.public(row)
 
-    # 失败次数按账号累计（含不存在的账号，避免用它做枚举）；窗口 15 分钟。
+    # 失败次数优先按 (账号, IP) 累计（防止单个恶意 IP 锁死真主人）；
+    # 同时保留跨多 IP 分布式撞库的全局兜底阈值（不封锁本机回环运维登录）。窗口 15 分钟。
     BACKOFF = ((12, 900), (8, 300), (5, 60))
+    GLOBAL_BACKOFF = ((60, 900), (30, 300))
     FAILURE_WINDOW = 900
 
-    def backoff(self, username):
+    @staticmethod
+    def _ip_key(ip):
+        return ip.strip()[:45] if isinstance(ip, str) else ""
+
+    @staticmethod
+    def _is_loopback(ip_key):
+        if not ip_key:
+            return False
+        try:
+            return ipaddress.ip_address(ip_key).is_loopback
+        except ValueError:
+            return False
+
+    def backoff(self, username, ip=None):
         if not isinstance(username, str): return 0
+        name = username.lower()
+        ip_key = self._ip_key(ip)
         cutoff = time.time() - self.FAILURE_WINDOW
         with self.engine.connect() as conn:
-            count = conn.scalar(select(func.count()).select_from(login_failures).where(
-                login_failures.c.username == username.lower(), login_failures.c.ts > cutoff)) or 0
-        for need, seconds in self.BACKOFF:
-            if count >= need: return seconds
-        return 0
+            pair_count = conn.scalar(select(func.count()).select_from(login_failures).where(
+                login_failures.c.username == name,
+                login_failures.c.ip == ip_key,
+                login_failures.c.ts > cutoff)) or 0
+            wait = 0
+            for need, seconds in self.BACKOFF:
+                if pair_count >= need:
+                    wait = seconds
+                    break
+            if ip_key and not self._is_loopback(ip_key):
+                total_count = conn.scalar(select(func.count()).select_from(login_failures).where(
+                    login_failures.c.username == name,
+                    login_failures.c.ts > cutoff)) or 0
+                for need, seconds in self.GLOBAL_BACKOFF:
+                    if total_count >= need:
+                        wait = max(wait, seconds)
+                        break
+        return wait
 
     def note_failure(self, username, ip=None):
         if not isinstance(username, str): return
         name = username.lower()[:64]
+        ip_key = self._ip_key(ip)
         with self.engine.begin() as conn:
             conn.execute(delete(login_failures).where(login_failures.c.ts < time.time() - 86400))
-            conn.execute(insert(login_failures), dict(username=name, ts=time.time()))
+            conn.execute(insert(login_failures), dict(username=name, ip=ip_key, ts=time.time()))
         self.audit("login-failed", name[:32], ip)
 
-    def clear_failures(self, username):
+    def clear_failures(self, username, ip=None):
         if isinstance(username, str):
+            ip_key = self._ip_key(ip)
             with self.engine.begin() as conn:
-                conn.execute(delete(login_failures).where(login_failures.c.username == username.lower()))
+                conn.execute(delete(login_failures).where(
+                    login_failures.c.username == username.lower(),
+                    login_failures.c.ip == ip_key))
 
     def audit(self, kind, username=None, ip=None, detail=""):
         try:
@@ -246,7 +336,7 @@ class Accounts:
 
     def login(self, username, password, ip=None, code=None):
         if not isinstance(username,str): raise AuthError("账号或密码不正确",401)
-        wait = self.backoff(username)
+        wait = self.backoff(username, ip=ip)
         if wait: raise AuthError(f"尝试过于频繁，请 {wait} 秒后再试", 429)
         with self.engine.connect() as conn:
             row = conn.execute(select(accounts).where(accounts.c.username == username.lower())).mappings().first()
@@ -270,39 +360,52 @@ class Accounts:
                 with self.engine.begin() as conn:
                     conn.execute(update(accounts).where(accounts.c.account_id == row["account_id"])
                                  .values(totp_step=step))
-        self.clear_failures(username)
+        self.clear_failures(username, ip=ip)
         self.audit("login-ok", row["username"], ip)
         result = self.public(row)
         result["recovery_used"] = recovery_used
         return result
 
     def issue(self, account_id=None, old_token=None):
+        now_ts = time.time()
+        if account_id is None:
+            if old_token:
+                if old_token.startswith("anon."):
+                    self._revoke_anon(old_token, now_ts)
+                else:
+                    self.revoke(old_token)
+            return self._make_anon_token(now_ts)
+        if old_token and old_token.startswith("anon."):
+            self._revoke_anon(old_token, now_ts)
         token = secrets.token_urlsafe(32)
-        now = time.time()
         row = dict(token_hash=digest(token),account_id=account_id,csrf=secrets.token_urlsafe(32),
-                   expires=now+(SESSION_SECONDS if account_id else 1800),idle=now)
+                   expires=now_ts+SESSION_SECONDS,idle=now_ts)
         with self.engine.begin() as conn:
-            conn.execute(delete(sessions).where(sessions.c.expires <= time.time()))
-            if old_token: conn.execute(delete(sessions).where(sessions.c.token_hash == digest(old_token)))
+            conn.execute(delete(sessions).where(sessions.c.expires <= now_ts))
+            if old_token and not old_token.startswith("anon."):
+                conn.execute(delete(sessions).where(sessions.c.token_hash == digest(old_token)))
             conn.execute(insert(sessions),row)
         return token,row
 
     def session(self, token):
-        if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token): return None
-        now = time.time()
+        if not isinstance(token,str): return None
+        now_ts = time.time()
+        if token.startswith("anon."):
+            return self._verify_anon_token(token, now_ts)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token): return None
         with self.engine.connect() as conn:
             row = conn.execute(select(sessions).where(sessions.c.token_hash == digest(token),
-                               sessions.c.expires > now)).mappings().first()
+                               sessions.c.expires > now_ts)).mappings().first()
             if not row: return None
             idle = row.get("idle")
             if idle is None:
                 idle = row["expires"] - (SESSION_SECONDS if row["account_id"] else 1800)
-            if now - idle > IDLE_SECONDS:
+            if now_ts - idle > IDLE_SECONDS:
                 return None
-            if now - idle > 30:
+            if now_ts - idle > 30:
                 # 每次请求都写库太吵，最多每 30 秒刷新一次活跃时间。
                 with self.engine.begin() as write:
-                    write.execute(update(sessions).where(sessions.c.token_hash == digest(token)).values(idle=now))
+                    write.execute(update(sessions).where(sessions.c.token_hash == digest(token)).values(idle=now_ts))
             result = dict(row)
             if row["account_id"]:
                 account = conn.execute(select(accounts).where(accounts.c.account_id == row["account_id"],
@@ -313,9 +416,13 @@ class Accounts:
             return result
 
     def revoke(self, token):
-        if token:
-            with self.engine.begin() as conn:
-                conn.execute(delete(sessions).where(sessions.c.token_hash == digest(token)))
+        if not token:
+            return
+        if token.startswith("anon."):
+            self._revoke_anon(token)
+            return
+        with self.engine.begin() as conn:
+            conn.execute(delete(sessions).where(sessions.c.token_hash == digest(token)))
 
     def list_accounts(self):
         with self.engine.connect() as conn:

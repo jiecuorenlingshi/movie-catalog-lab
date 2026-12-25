@@ -17,7 +17,9 @@ if ($Remove) {
 }
 
 if (-not (Test-Path $source)) { throw "missing: $source" }
-Copy-Item $source $target -Force
-Write-Host "installed logon entry: $target"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$content = (Get-Content -LiteralPath $source -Raw -Encoding UTF8) -replace 'cd /d "%~dp0\.\."', "cd /d `"$projectRoot`""
+[System.IO.File]::WriteAllText($target, $content, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "installed logon entry: $target (workdir: $projectRoot)"
 Write-Host "it runs deploy\autostart.cmd -> scripts\start_proxy.py --no-browser"
 Write-Host "remove it later with: powershell -ExecutionPolicy Bypass -File deploy\install-autostart.ps1 -Remove"

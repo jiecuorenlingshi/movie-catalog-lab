@@ -3,7 +3,19 @@ import socket
 import subprocess
 import sys
 
-PORTS = (8080, 9443, 8501)
+PORTS = (8080, 9443, 8501, 8510)
+ALLOWED_IMAGES = {"python.exe", "pythonw.exe", "nginx.exe"}
+
+
+def image_name(pid):
+    try:
+        output = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                                capture_output=True, text=True, timeout=10).stdout.strip()
+        if output.startswith('"'):
+            return output.split('"', 2)[1].lower()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return ""
 
 
 def listeners(port):
@@ -43,7 +55,7 @@ def tunnel_pids():
 def main():
     stopped = 0
     for port in PORTS:
-        pids = listeners(port)
+        pids = {pid for pid in listeners(port) if image_name(pid) in ALLOWED_IMAGES}
         if pids:
             kill(pids)
             stopped += len(pids)

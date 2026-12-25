@@ -16,8 +16,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = ROOT / ".venv" / "Scripts" / "python.exe"
-PUBLIC_URL = os.environ.get("MOVIE_PUBLIC_URL", "https://movie.jiecuoren.cn")
 LOCAL_URL = "https://127.0.0.1:9443"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+def _runtime_env():
+    from scripts.start_proxy import runtime_environment
+    return runtime_environment()
+
+
+def public_url():
+    env = _runtime_env()
+    return (
+        os.environ.get("MOVIE_PUBLIC_URL")
+        or env.get("MOVIE_AGENT_PUBLIC_ORIGIN")
+        or "https://jiecuoren.cn"
+    )
+
+
+PUBLIC_URL = public_url()
 
 
 def port_open(port, host="127.0.0.1"):
@@ -71,7 +89,8 @@ def start_if_needed():
     else:
         print("后端与反代已在运行")
 
-    if not port_open(8443):          # VPS 上的隧道端口不可见，这里只做提示
+    env = _runtime_env()
+    if not env.get("MOVIE_EXTRA_BIND", "").strip() and not port_open(8443):
         print("启动 SSH 隧道守护……")
         spawn("scripts/start_tunnel.py")
         started.append("tunnel")
